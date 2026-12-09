@@ -348,7 +348,7 @@ export async function fetchForkInstallRelease(fetchImpl: typeof fetch = fetch): 
       redirect: 'error', signal: AbortSignal.timeout(15_000),
     })
     if (!ref.ok) return undefined
-    const target = await ref.json()
+    const target = await ref.json() as { ref?: unknown; object?: { type?: unknown; sha?: unknown } } | null
     if (target?.ref !== 'refs/tags/' + tag || target?.object?.type !== 'commit' || typeof target.object.sha !== 'string') return undefined
     return parseForkRelease(raw,target.object.sha)
   } catch { return undefined }
