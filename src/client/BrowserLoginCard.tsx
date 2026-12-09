@@ -14,7 +14,7 @@ export function BrowserLoginCard({ form, config, editable, active, call }: {
   readonly config: OpenDesignConfig | undefined
   readonly editable: boolean
   readonly active: boolean
-  readonly call?: BrowserLoginCaller
+  readonly call?: BrowserLoginCaller | undefined
 }): ReactElement {
   const [status, setStatus] = useState<BrowserPublicStatus | undefined>()
   const [busy, setBusy] = useState(false)
@@ -78,7 +78,7 @@ export function BrowserLoginCard({ form, config, editable, active, call }: {
       {activation && <div>
         <Hint>设备授权码：<strong>{status?.userCode}</strong> · 到期 {status?.expiresAt}</Hint>
         <a href={activation} target="_blank" rel="noopener noreferrer">打开官方授权页面</a>
-        <Button onClick={() => { void navigator.clipboard.writeText(activation).then(() => setNotice('已复制授权链接')).catch(() => setNotice(activation)) }}>复制授权链接</Button>
+        <Button onClick={() => { if (!navigator.clipboard) { setNotice(activation); return } void navigator.clipboard.writeText(activation).then(() => setNotice('已复制授权链接')).catch(() => setNotice(activation)) }}>复制授权链接</Button>
       </div>}
       {waiting && <Button disabled={busy} onClick={() => { void run('cancelLogin') }}>取消登录</Button>}
       {status?.configured && <div>
