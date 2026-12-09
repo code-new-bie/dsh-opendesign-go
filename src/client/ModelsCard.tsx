@@ -191,13 +191,14 @@ export function ModelsCard({ form, config, editable }: {
         </>
       )}
     >
-      <div className={styles.editorRow}>
+      <div className={styles.searchRow}>
         <Field label="搜索模型"><Input value={query} onChange={setQuery} placeholder="名称或模型 ID" /></Field>
       </div>
       <div className={styles.editorFoot}>
         {([{id:'all',label:'全部'}, {id:'coding',label:'Coding Plan'}, {id:'other',label:'其他文本'}, {id:'image',label:'图像'}] as const).map(item => <Button key={item.id} variant={filter === item.id ? 'primary' : 'ghost'} onClick={() => setFilter(item.id)}>{item.label}</Button>)}
       </div>
       {strictMode && <div className={styles.editorFoot}><span className={styles.cap}>套餐规则允许 {allowedRows.length} / {rows.length} 个</span><Button onClick={() => setShowBlocked(!showBlocked)}>{showBlocked ? '隐藏未确认模型' : '查看未确认模型'}</Button></div>}
+      <span className={styles.cap}>显示 {shownRows.length} / {rows.length} 个模型</span>
       {shownRows.length === 0 && rows.length > 0 && <p className={styles.hint}>当前筛选没有匹配模型。</p>}
       <div className={styles.list}>
         {shownRows.map((model) => {
@@ -242,7 +243,7 @@ export function ModelsCard({ form, config, editable }: {
                       {context !== undefined && max !== undefined ? `（可用输入 ${tokens(usableInputTokens(context, max))}）` : ''}
                       {' · '}输出 {max === undefined ? '未知' : tokens(max)}
                       {override !== undefined && <span className={styles.edited}>（已改）</span>}
-                      {undocumented && <span className={styles.generic}>{model.metadata ? '网关声明／待核验' : '参数未收录'}</span>}
+                      {undocumented && <span className={styles.generic}>{model.metadata ? '网关声明／待核验' : '参数未收录 · 通用默认值'}</span>}
                     </span>
                     <Button
                       disabled={!editable}
