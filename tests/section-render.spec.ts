@@ -11,7 +11,6 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { NativeModelsPanel } from '../src/client/NativeModelsPanel.tsx'
 import { OpenDesignSection } from '../src/client/Section.tsx'
 import type { OpenDesignConfig } from '../src/config-contract.ts'
 import { FORK_REPOSITORY } from '../src/update-check.ts'
@@ -241,13 +240,15 @@ describe('settings section', () => {
   })
 })
 
-it('renders the account, entitlement and model controls inside the native footer', () => {
-  const config = { ...BASE, catalogJson: JSON.stringify({ source: 'gateway', ids: ['deepseek-v4.1-flash'], scope: catalogScope(BASE), accountRef: BASE.apiKeyEnv }) }
-  const html = renderToStaticMarkup(createElement(NativeModelsPanel, { form: staticForm(config), execute: () => Promise.resolve('applied' as const), channelState: 'idle' }))
-  expect(html).toContain('OpenDesign Go')
-  expect(html).toContain('套餐模型确认')
-  expect(html).toContain('DeepSeek V4.1 Flash')
-  expect(html).toContain('刷新模型')
+it('renders exactly four standalone tabs with overview selected and three hidden panels', () => {
+  const html = render(BASE)
+  expect(html.match(/role="tab"/g)).toHaveLength(4)
+  expect(html.match(/role="tabpanel"/g)).toHaveLength(4)
+  expect(html.match(/aria-selected="true"/g)).toHaveLength(1)
+  expect(html.match(/role="tabpanel"[^>]+hidden=""/g)).toHaveLength(3)
+  expect(html).toContain('连接与账号')
+  expect(html).toContain('概览')
+  expect(html).toContain('高级')
 })
 
 it('does not present a previous account or switch state as the current route', () => {
