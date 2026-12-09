@@ -15,6 +15,9 @@
  */
 
 /** Deadline for the catalog request; the endpoint answers well under this. */
+import { sanitizeGatewayMetadata } from './model-params.ts'
+import type { GatewayModelMetadata } from './model-params.ts'
+
 const MODELS_TIMEOUT_MS = 15_000
 
 /** One catalog entry as the gateway described it. */
@@ -28,6 +31,7 @@ export interface GatewayModelEntry {
    * that decides what counts as an image model, so the fetch stays a parser.
    */
   readonly outputModalities?: readonly string[]
+  readonly metadata?: GatewayModelMetadata
 }
 
 /**
@@ -79,7 +83,18 @@ function entriesOf(body: unknown): GatewayModelEntry[] | undefined {
     if (seen.has(id)) continue
     seen.add(id)
     const outputModalities = outputModalitiesOf(record)
-    entries.push(outputModalities === undefined ? { id } : { id, outputModalities })
+    const objectOf = (v: unknown): Record<string, unknown> =>
+      v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {}
+    const meta = objectOf(record.metadata)
+    const architecture = objectOf(record.architecture)
+    const metadata = sanitizeGatewayMetadata({
+      name: record.name ?? record.display_name,
+      contextWindow: record.context_length ?? record.context_window ?? meta.context_window ?? meta.context_length,
+      maxTokens: record.max_output_tokens ?? meta.max_output_tokens ?? meta.output_budget,
+      inputModalities: record.input_modalities ?? architecture.input_modalities ?? meta.input_modalities,
+      reasoningEfforts: record.reasoning_efforts ?? meta.reasoning_efforts,
+    })
+    entries.push({ id, ...(outputModalities === undefined ? {} : { outputModalities }), ...(metadata === undefined ? {} : { metadata }) })
   }
   // An empty list is a real answer — an account with no entitlement — and is
   // returned as such so the caller can tell it from a failed read.
