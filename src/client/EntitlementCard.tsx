@@ -65,7 +65,10 @@ export function EntitlementCard({ form, config, editable }: {
           const selected = config.accounts?.find(a => a.apiKeyEnv === config.apiKeyEnv)
           const ops = selected === undefined
             ? [{ op: 'set' as const, path: ['workspaceId'], value: workspace }]
-            : [{ op: 'set' as const, path: ['accounts'], value: config.accounts?.map(a => a.apiKeyEnv === config.apiKeyEnv ? { ...a, workspaceId: workspace } : a) ?? [] }]
+            : [{ op: 'set' as const, path: ['accounts'], value: config.accounts?.map(a => {
+                const id = a.apiKeyEnv === config.apiKeyEnv ? workspace : a.workspaceId
+                return { id: a.id, name: a.name, apiKeyEnv: a.apiKeyEnv, ...(id === undefined ? {} : { workspaceId: id }) }
+              }) ?? [] }]
           setBusy(true)
           void form.mutate(ops).then(accepted => setNotice(accepted === false ? '宿主拒绝工作空间修改' : '已保存工作空间 ID')).catch((error: unknown) => setNotice(String(error))).finally(() => setBusy(false))
         }}>保存工作空间</Button>
