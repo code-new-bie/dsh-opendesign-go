@@ -200,74 +200,17 @@ function fakeContext(manager: unknown): ClientContext {
   return ctx as unknown as ClientContext
 }
 
-describe('update channel wire contract', () => {
-  it('calls listVersions with the declared argument count', async () => {
-    // The regression: `listVersions(PACKAGE_NAME)` compiled and then failed on
-    // every click. The second slot must be passed even when it is undefined.
+describe('fork update channel', () => {
+  it('never calls the plugin manager for npm or automatic GitHub installation', async () => {
     const { manager, calls } = fakeManager()
     const commands = updateCommands(fakeContext(manager))
     await commands.ready
-
-    const outcome = await commands.updateFromNpm('0.1.21')
-
-    expect(calls[0]).toEqual({ method: 'listVersions', args: ['dsh-opendesign-go', undefined] })
-    expect(outcome).toEqual({ ok: true, message: '已更新到 0.1.21' })
-  })
-
-  it('calls updateBundle with all three declared arguments', async () => {
-    const { manager, calls } = fakeManager()
-    const commands = updateCommands(fakeContext(manager))
-    await commands.ready
-
-    await commands.updateFromNpm('0.1.21')
-
-    const call = calls.find((entry) => entry.method === 'updateBundle')
-    expect(call?.args).toHaveLength(3)
-    expect(call?.args[0]).toBe('dsh-opendesign-go')
-    expect(call?.args[1]).toBe('0.1.21')
-    expect(call?.args[2]).toMatchObject({ registry: LISTING.registry })
-  })
-
-  it('calls removeBundle and installBundle with their declared counts', async () => {
-    const { manager, calls } = fakeManager()
-    const commands = updateCommands(fakeContext(manager))
-    await commands.ready
-
-    const outcome = await commands.installFromGithub('0.1.21')
-
-    expect(calls.map((entry) => [entry.method, entry.args.length])).toEqual([
-      ['removeBundle', 1],
-      ['installBundle', 2],
-    ])
-    expect(outcome.ok).toBe(true)
-  })
-
-  it('reports a wrong-argument-count failure instead of claiming success', async () => {
-    // A gateway declaring a different count is the one case this page cannot
-    // satisfy; the Host's sentence must reach the user, because their next step
-    // differs completely from "the install failed".
-    const { manager, answer } = fakeManager()
-    answer('listVersions', () => {
-      throw new Error('client api: pluginManager/listVersions expected 3 business argument(s), got 2')
-    })
-    const commands = updateCommands(fakeContext(manager))
-    await commands.ready
-
-    const outcome = await commands.updateFromNpm('0.1.21')
-
-    expect(outcome.ok).toBe(false)
-    expect(outcome.message).toContain('expected 3 business argument(s)')
-  })
-
-  it('refuses before any write when the registry lists no such version', async () => {
-    const { manager, calls, answer } = fakeManager()
-    answer('listVersions', () => ok({ ...LISTING, versions: [] }))
-    const commands = updateCommands(fakeContext(manager))
-    await commands.ready
-
-    const outcome = await commands.updateFromNpm('0.1.99')
-
-    expect(outcome.ok).toBe(false)
-    expect(calls.map((entry) => entry.method)).toEqual(['listVersions'])
+    const npm = await commands.updateFromNpm('0.1.25')
+    const github = await commands.installFromGithub('0.1.25')
+    expect(npm.ok).toBe(false)
+    expect(github.ok).toBe(false)
+    expect(npm.message).toContain('Fork')
+    expect(commands.state()).toBe('Fork 手动安装')
+    expect(calls).toEqual([])
   })
 })

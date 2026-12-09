@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { GO_DESIGN_PLAN_MODELS, catalogRowsOf, displayNameOf, parseCatalog } from '../src/catalog.ts'
+import { GO_DESIGN_PLAN_MODELS, catalogRowsOf, displayNameOf, parseCatalog, catalogScope, catalogForConfig, isImageModel, isSupportedOutput } from '../src/catalog.ts'
 
 describe('parseCatalog', () => {
   const SNAPSHOT = {
@@ -81,7 +81,7 @@ describe('displayNameOf', () => {
 
 describe('catalogRowsOf', () => {
   it('projects a snapshot into rows in the snapshot order', () => {
-    const rows = catalogRowsOf({ asOf: undefined, source: 'gateway', ids: ['z-model', 'deepseek-v4-pro'], error: undefined })
+    const rows = catalogRowsOf({ asOf: undefined, source: 'gateway', ids: ['z-model', 'deepseek-v4-pro'], imageIds: [], error: undefined })
     expect(rows.map((row) => row.id)).toEqual(['z-model', 'deepseek-v4-pro'])
     expect(rows[1]?.name).toBe('DeepSeek V4 Pro')
   })
@@ -92,6 +92,34 @@ describe('catalogRowsOf', () => {
   })
 
   it('respects an empty snapshot instead of falling back', () => {
-    expect(catalogRowsOf({ asOf: undefined, source: 'gateway', ids: [], error: undefined })).toEqual([])
+    expect(catalogRowsOf({ asOf: undefined, source: 'gateway', ids: [], imageIds: [], error: undefined })).toEqual([])
   })
+})
+
+describe('account-scoped catalog', () => {
+  it('rejects old or different account and gateway snapshots', () => {
+    const config = { apiKeyEnv: 'ACCOUNT_A', baseURL: 'https://example.test/v1', autoSwitch: false, accounts: null, workspaceId: 'workspace-a' } as import('../src/config-contract.ts').OpenDesignConfig
+    const raw = JSON.stringify({ source: 'gateway', ids: ['model-a'], scope: catalogScope(config), accountRef: 'ACCOUNT_A' })
+    expect(catalogForConfig({ ...config, catalogJson: raw })?.ids).toEqual(['model-a'])
+    expect(catalogForConfig({ ...config, apiKeyEnv: 'ACCOUNT_B', catalogJson: raw })).toBeUndefined()
+    expect(catalogForConfig({ ...config, baseURL: 'https://other.test/v1', catalogJson: raw })).toBeUndefined()
+    expect(catalogForConfig({ ...config, workspaceId: 'workspace-b', catalogJson: raw })).toBeUndefined()
+    expect(catalogForConfig({ ...config, catalogJson: JSON.stringify({ source: 'gateway', ids: ['legacy'] }) })).toBeUndefined()
+  })
+  it('excludes unsupported output modalities from implemented routes', () => {
+    expect(isImageModel('video', ['video'])).toBe(false)
+    expect(isSupportedOutput(['audio'])).toBe(false)
+    expect(isSupportedOutput(['video'])).toBe(false)
+    expect(isImageModel('image', ['image'])).toBe(true)
+    expect(isSupportedOutput(['text', 'image'])).toBe(true)
+    expect(isImageModel('image', ['text', 'image'])).toBe(false)
+  })
+})
+
+it('matches sparse client config against default-filled host config', () => {
+  const host = { apiKeyEnv: 'OPENDESIGN_ACCOUNT_1', baseURL: 'https://amr-link.open-design.ai/v1', autoSwitch: false, workspaceId: '', accounts: [{ apiKeyEnv: 'OPENDESIGN_ACCOUNT_1', workspaceId: 'workspace-a' }] } as import('../src/config-contract.ts').OpenDesignConfig
+  const client = { apiKeyEnv: host.apiKeyEnv, accounts: host.accounts, catalogJson: JSON.stringify({ source: 'gateway', ids: ['model-a'], accountRef: host.apiKeyEnv, scope: catalogScope(host) }) } as import('../src/config-contract.ts').OpenDesignConfig
+  expect(catalogForConfig(client)?.ids).toEqual(['model-a'])
+  expect(catalogForConfig({ ...client, baseURL: host.baseURL + '/' })?.ids).toEqual(['model-a'])
+  expect(catalogForConfig({ ...client, apiKeyEnv: 'OTHER' })).toBeUndefined()
 })

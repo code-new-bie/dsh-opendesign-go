@@ -1,16 +1,11 @@
 /**
  * Read the model catalog the gateway grants this account.
  *
- * `GET {baseURL}/models` answers per entitlement: a Go key returns the fourteen
- * Design Plan models, and a Plus or Pro key returns those plus the models that
- * tier pays for. That makes it the only source that cannot disagree with what
- * the account may actually call — a hard-coded table either omits a tier's
- * models or advertises models the account cannot use, and the second failure is
- * a 403 the user sees as "the plugin is broken".
+ * GET /models describes the gateway directory visible to the supplied key.
+ * Visibility is not proof of remaining credits or a successful inference call.
  *
- * The shape is the gateway's own, so several plausible envelopes are accepted
- * and anything unrecognised reads as "no catalog this start" rather than an
- * error. The caller falls back to the bundled list.
+ * The shape is the gateway's own, so several plausible envelopes are accepted.
+ * An unrecognised or malformed nonempty list is not an entitlement result.
  *
  * One field matters beyond the id: whether the entry produces text. The catalog
  * mixes chat models and image-generation models, and the two need different
@@ -20,6 +15,9 @@
  */
 
 /** Deadline for the catalog request; the endpoint answers well under this. */
+import { sanitizeGatewayMetadata } from './model-params.ts'
+import type { GatewayModelMetadata } from './model-params.ts'
+
 const MODELS_TIMEOUT_MS = 15_000
 
 /** One catalog entry as the gateway described it. */
@@ -33,6 +31,7 @@ export interface GatewayModelEntry {
    * that decides what counts as an image model, so the fetch stays a parser.
    */
   readonly outputModalities?: readonly string[]
+  readonly metadata?: GatewayModelMetadata
 }
 
 /**
@@ -76,19 +75,38 @@ function entriesOf(body: unknown): GatewayModelEntry[] | undefined {
 
   const entries: GatewayModelEntry[] = []
   const seen = new Set<string>()
+  let validRows = 0
   for (const row of rows) {
     if (row === null || typeof row !== 'object') continue
     const record = row as Record<string, unknown>
     const id = record.id
     if (typeof id !== 'string' || id.length === 0) continue
-    if (seen.has(id)) continue
+    validRows += 1
+    // An explicitly disabled row is directory metadata, not a callable route.
+    // enabled=true alone is NOT proof of Coding Plan entitlement.
+    if (record.enabled === false || seen.has(id)) continue
     seen.add(id)
     const outputModalities = outputModalitiesOf(record)
-    entries.push(outputModalities === undefined ? { id } : { id, outputModalities })
+    const objectOf = (v: unknown): Record<string, unknown> =>
+      v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {}
+    const meta = objectOf(record.metadata)
+    const architecture = objectOf(record.architecture)
+    const metadata = sanitizeGatewayMetadata({
+      name: record.name ?? record.display_name,
+      contextWindow: record.context_length ?? record.context_window ?? meta.context_limit ?? meta.context_window ?? meta.context_length,
+      contextBudget: meta.context_budget,
+      cost: meta.cost,
+      capability: meta.capability,
+      isDefault: record.default,
+      maxTokens: record.max_output_tokens ?? meta.max_output_tokens ?? meta.output_budget,
+      inputModalities: record.input_modalities ?? architecture.input_modalities ?? meta.input_modalities,
+      reasoningEfforts: record.reasoning_efforts ?? meta.reasoning_efforts,
+    })
+    entries.push({ id, ...(outputModalities === undefined ? {} : { outputModalities }), ...(metadata === undefined ? {} : { metadata }) })
   }
   // An empty list is a real answer — an account with no entitlement — and is
   // returned as such so the caller can tell it from a failed read.
-  return entries
+  return rows.length > 0 && validRows === 0 ? undefined : entries
 }
 
 /**
@@ -102,21 +120,34 @@ function entriesOf(body: unknown): GatewayModelEntry[] | undefined {
  * @param timeoutMs - request deadline.
  * @returns the entries, or undefined when the catalog could not be read.
  */
-export async function fetchGatewayModels(
+export type GatewayCatalogResult =
+  | { readonly ok: true; readonly entries: GatewayModelEntry[] }
+  | { readonly ok: false; readonly reason: 'auth' | 'http' | 'invalid' | 'network'; readonly status?: number }
+
+export async function readGatewayModels(
   baseURL: string,
   apiKey: string,
   fetchImpl: typeof fetch = fetch,
   timeoutMs = MODELS_TIMEOUT_MS,
-): Promise<GatewayModelEntry[] | undefined> {
+): Promise<GatewayCatalogResult> {
   const base = baseURL.replace(/\/+$/u, '')
   try {
     const response = await fetchImpl(`${base}/models`, {
       headers: { accept: 'application/json', authorization: `Bearer ${apiKey}` },
       signal: AbortSignal.timeout(timeoutMs),
     })
-    if (!response.ok) return undefined
-    return entriesOf(await response.json())
+    if (!response.ok) return { ok: false, reason: response.status === 401 || response.status === 403 ? 'auth' : 'http', status: response.status }
+    let body: unknown
+    try { body = await response.json() } catch { return { ok: false, reason: 'invalid' } }
+    const entries = entriesOf(body)
+    return entries === undefined ? { ok: false, reason: 'invalid' } : { ok: true, entries }
   } catch {
-    return undefined
+    return { ok: false, reason: 'network' }
   }
+}
+
+/** Compatibility wrapper for callers that only need the model list. */
+export async function fetchGatewayModels(baseURL: string, apiKey: string, fetchImpl: typeof fetch = fetch, timeoutMs = MODELS_TIMEOUT_MS): Promise<GatewayModelEntry[] | undefined> {
+  const result = await readGatewayModels(baseURL, apiKey, fetchImpl, timeoutMs)
+  return result.ok ? result.entries : undefined
 }

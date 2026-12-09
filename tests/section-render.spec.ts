@@ -13,6 +13,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { OpenDesignSection } from '../src/client/Section.tsx'
 import type { OpenDesignConfig } from '../src/config-contract.ts'
+import { FORK_REPOSITORY } from '../src/update-check.ts'
+import { catalogScope } from '../src/catalog.ts'
 import { PLUGIN_VERSION } from '../src/config-contract.ts'
 import type { ConfigForm } from '../src/client/form.ts'
 
@@ -106,7 +108,7 @@ function render(value: OpenDesignConfig, overrides: { status?: string, writable?
 function withSnapshot(snapshot: Record<string, unknown>): OpenDesignConfig {
   return {
     ...BASE,
-    updateJson: JSON.stringify({ current: CURRENT, ...snapshot }),
+    updateJson: JSON.stringify({ current: CURRENT, repository: FORK_REPOSITORY, ...snapshot }),
   } as unknown as OpenDesignConfig
 }
 
@@ -117,7 +119,7 @@ describe('settings section', () => {
       '启用 OpenDesign Go',
       '在输入框旁显示额度',
       '账号',
-      '可用模型',
+      '网关模型目录',
       '订阅额度',
       '套餐对账',
       '本地用量',
@@ -128,8 +130,8 @@ describe('settings section', () => {
     }
   })
 
-  it('names the models in the list even when none are enabled', () => {
-    const html = render(BASE)
+  it('names the models from the current account directory', () => {
+    const html = render({ ...BASE, catalogJson: JSON.stringify({ source: 'gateway', ids: ['deepseek-v4.1-flash'], scope: catalogScope(BASE) }) })
     expect(html).toContain('deepseek-v4.1-flash')
     expect(html).toContain('上下文')
     expect(html).toContain('改参数')
@@ -188,22 +190,20 @@ describe('settings section', () => {
     const html = render(withSnapshot({ npm: OLDER, github: CURRENT, checkedAt: new Date().toISOString() }))
     expect(html).toContain(`本机 ${CURRENT}`)
     expect(html).toContain(`GitHub v${CURRENT}`)
-    expect(html).toContain(`npm ${OLDER}`)
+    expect(html).toContain('npm 已禁用')
     expect(html).toContain('已是最新')
     expect(html).not.toContain('一键更新')
     expect(html).not.toContain('从 GitHub 装')
   })
 
-  it('offers only the route that actually has a newer version', () => {
-    // The registry answered without an update, the tag did: a GitHub button and
-    // no npm button, because there is nothing for npm to install.
+  it('offers only a link to a verified fork release, never an upstream update', () => {
     const githubOnly = render(withSnapshot({ npm: CURRENT, github: NEWER }))
     expect(githubOnly).toContain('有新版本')
-    expect(githubOnly).toContain('从 GitHub 装')
+    expect(githubOnly).toContain('查看 Fork 发布')
     expect(githubOnly).not.toContain('一键更新')
-
     const npmOnly = render(withSnapshot({ npm: NEWER, github: CURRENT }))
-    expect(npmOnly).toContain('一键更新')
+    expect(npmOnly).toContain('已是最新')
+    expect(npmOnly).not.toContain('一键更新')
     expect(npmOnly).not.toContain('从 GitHub 装')
   })
 
@@ -212,7 +212,7 @@ describe('settings section', () => {
     // would be a silent lie, and the user would stop looking for updates.
     const html = render(withSnapshot({}))
     expect(html).toContain('无法检查更新')
-    expect(html).toContain('npm 未知')
+    expect(html).toContain('npm 已禁用')
     expect(html).toContain('GitHub 未知')
   })
 
@@ -222,6 +222,7 @@ describe('settings section', () => {
     // 14, so the page now trusts its own catalog and says the cache is behind.
     const stale = render({
       ...BASE,
+      catalogJson: JSON.stringify({ source: 'gateway', ids: ['deepseek-v4.1-flash', 'kimi-k2.7-code'], scope: catalogScope(BASE) }),
       diagnosticsJson: JSON.stringify({
         registered: true,
         enabled: true,
@@ -231,10 +232,27 @@ describe('settings section', () => {
         asOf: '2026-10-20T15:40:17.194Z',
       }),
     } as unknown as OpenDesignConfig)
-    expect(stale).toContain('声明模型 14 个')
+    expect(stale).toContain('目录模型 2 个')
     expect(stale).toContain('宿主缓存的是 12 个')
 
     // With no report at all there is nothing stale to mention.
     expect(render(BASE)).toContain('宿主尚未上报路由状态')
   })
+})
+
+it('renders exactly four standalone tabs with overview selected and three hidden panels', () => {
+  const html = render(BASE)
+  expect(html.match(/role="tab"/g)).toHaveLength(4)
+  expect(html.match(/role="tabpanel"/g)).toHaveLength(4)
+  expect(html.match(/aria-selected="true"/g)).toHaveLength(1)
+  expect(html.match(/role="tabpanel"[^>]+hidden=""/g)).toHaveLength(3)
+  expect(html).toContain('连接与账号')
+  expect(html).toContain('概览')
+  expect(html).toContain('高级')
+})
+
+it('does not present a previous account or switch state as the current route', () => {
+  const html = render({ ...BASE, enabled: true, apiKeyEnv: 'OPENDESIGN_ACCOUNT_2', diagnosticsJson: JSON.stringify({ registered: false, enabled: false, credentialResolved: true, triedRef: 'OPENDESIGN_ACCOUNT_1', modelCount: 0 }) })
+  expect(html).toContain('旧路由诊断与当前开关或账号不一致')
+  expect(html).not.toContain('开关是关的')
 })

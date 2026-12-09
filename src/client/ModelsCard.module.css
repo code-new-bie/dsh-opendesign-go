@@ -125,3 +125,16 @@
   line-height: 1.6;
   color: var(--ods-text-3);
 }
+
+.searchRow { width:100%; }
+.editorFoot { flex-wrap:wrap; gap:6px; }
+.modelId { overflow-wrap:anywhere; }
+.modelMeta { white-space:normal; line-height:1.6; }
+.modelSide { flex-shrink:1; min-width:0; max-width:55%; }
+.generic { white-space:normal; display:inline-block; }
+@media(max-width:720px) {
+  .modelTop { flex-direction:column; gap:8px; }
+  .modelSide { max-width:100%; width:100%; padding-left:34px; box-sizing:border-box; justify-content:space-between; }
+  .editor { padding-left:0; }
+}
+@media(max-width:400px) { .editorRow { grid-template-columns:1fr; } }

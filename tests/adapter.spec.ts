@@ -14,6 +14,8 @@ import {
 } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { OpenDesignAdapter } from '../src/adapter.ts'
+import { catalogScope } from '../src/catalog.ts'
+import { makeConfirmation } from '../src/entitlement.ts'
 import { toChatMessages, toChatTools } from '../src/conversion.ts'
 import { GENERIC_DEFAULTS } from '../src/model-params.ts'
 import type { OpenDesignConfig } from '../src/config-contract.ts'
@@ -1160,5 +1162,29 @@ describe('OpenDesignAdapter model list', () => {
     })
     const ids = (await adapter.listModels('dsh-opendesign-go')).map((model) => model.id)
     expect(ids).toEqual(['deepseek-v4.1-flash'])
+  })
+})
+
+describe('strict subscription enforcement', () => {
+  it('rejects blocked calls before resolving credentials or dispatching', async () => {
+    const base = { ...CONFIG, workspaceId: 'workspace-a', autoSwitch: true }
+    const config = { ...base, verifiedModelsJson: JSON.stringify(makeConfirmation(base, [MODEL])), catalogJson: JSON.stringify({ scope: catalogScope(base), accountRef: base.apiKeyEnv, source: 'gateway', ids: [MODEL, 'unconfirmed'] }) }
+    const resolveApiKey = vi.fn(async () => 'sk-test')
+    const fetchMock = stubFetch(json({}, 403))
+    const adapter = new OpenDesignAdapter({ config: () => config, resolveApiKey })
+    expect((await adapter.listModels('dsh-opendesign-go')).map(row => row.id)).toEqual([MODEL])
+    await expect(collect(adapter.stream(request({ model: 'unconfirmed' })))).rejects.toBeInstanceOf(LlmError)
+    expect(resolveApiKey).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+  it('never dispatches to fallback accounts under strict mode', async () => {
+    const base = { ...CONFIG, workspaceId: 'workspace-a', autoSwitch: true, accounts: [{ id: 'b', name: 'B', apiKeyEnv: 'OTHER_KEY', workspaceId: 'workspace-b' }] }
+    const config = { ...base, verifiedModelsJson: JSON.stringify(makeConfirmation(base, [MODEL])), catalogJson: JSON.stringify({ scope: catalogScope(base), accountRef: base.apiKeyEnv, source: 'gateway', ids: [MODEL] }) }
+    const resolveApiKey = vi.fn(async () => 'sk-test')
+    const fetchMock = stubFetch(json({ error: { message: 'invalid key' } }, 401))
+    const adapter = new OpenDesignAdapter({ config: () => config, resolveApiKey })
+    await expect(collect(adapter.stream(request()))).rejects.toBeInstanceOf(LlmError)
+    expect(resolveApiKey.mock.calls).toEqual([[base.apiKeyEnv]])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })

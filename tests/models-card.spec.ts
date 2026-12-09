@@ -7,6 +7,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { ModelsCard } from '../src/client/ModelsCard.tsx'
+import { catalogScope } from '../src/catalog.ts'
 import type { OpenDesignConfig } from '../src/config-contract.ts'
 import type { ConfigForm } from '../src/client/form.ts'
 
@@ -36,8 +37,9 @@ function render(value: Partial<OpenDesignConfig>): string {
 }
 
 /** A catalog snapshot naming exactly these ids. */
+const ACCOUNT = { apiKeyEnv: 'OPENDESIGN_API_KEY', baseURL: 'https://amr-link.open-design.ai/v1', autoSwitch: false, accounts: null, workspaceId: '' }
 function catalog(ids: readonly string[]): Partial<OpenDesignConfig> {
-  return { catalogJson: JSON.stringify({ source: 'gateway', ids }) }
+  return { ...ACCOUNT, catalogJson: JSON.stringify({ source: 'gateway', ids, scope: catalogScope(ACCOUNT), accountRef: ACCOUNT.apiKeyEnv }) }
 }
 
 describe('ModelsCard catalog', () => {
@@ -74,11 +76,18 @@ describe('ModelsCard catalog', () => {
     expect(html).not.toContain('未知')
   })
 
-  it('falls back to the bundled list when no snapshot was ever written', () => {
+  it('does not advertise bundled models before discovery', () => {
     const html = render({})
-    expect(html).toContain('DeepSeek V4.1 Flash')
-    expect(html).toContain('14 个')
+    expect(html).not.toContain('DeepSeek V4.1 Flash')
+    expect(html).toContain('0 个')
+    expect(html).toContain('尚未获取当前账号的模型目录')
     expect(html).not.toContain('参数未收录')
+  })
+
+  it('does not display another account’s directory', () => {
+    const html = render({ ...catalog(['deepseek-v4.1-flash']), apiKeyEnv: 'OTHER_ACCOUNT' })
+    expect(html).not.toContain('DeepSeek V4.1 Flash')
+    expect(html).toContain('已有模型目录缓存，但与当前账号或工作空间不匹配')
   })
 
   it('honours an empty snapshot instead of substituting the bundled list', () => {

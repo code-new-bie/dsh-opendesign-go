@@ -33,13 +33,12 @@ vi.mock('../src/vela-billing.ts', () => ({
 // network calls with nothing to do with the cadence under test, and a test must
 // not need a network to answer this question.
 vi.mock('../src/update-check.ts', () => ({
-  fetchLatestRelease: async () => undefined,
-  fetchLatestTag: async () => undefined,
-  snapshotOf: () => ({ current: '0.0.0', checkedAt: 0 }),
+  fetchForkRelease: async () => undefined,
+  forkSnapshotOf: () => JSON.stringify({ current: '0.0.0', checkedAt: 0 }),
 }))
 
 vi.mock('../src/catalog-fetch.ts', () => ({
-  fetchGatewayModels: async () => [],
+  readGatewayModels: async () => ({ ok: true, entries: [] }),
 }))
 
 import * as plugin from '../src/index.ts'

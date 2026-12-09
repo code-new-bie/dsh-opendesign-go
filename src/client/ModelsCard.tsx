@@ -16,10 +16,10 @@
 import { useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { catalogRowsOf, parseCatalog } from '../catalog.ts'
+import { catalogForConfig, catalogRowsOf, parseCatalog } from '../catalog.ts'
 import type { OpenDesignConfig } from '../config-contract.ts'
 import {
-  GENERIC_DEFAULTS,
+  paramsOf,
   MAX_CONTEXT_WINDOW,
   MAX_MAX_TOKENS,
   MIN_CONTEXT_WINDOW,
@@ -30,6 +30,8 @@ import {
   parseModelParams,
 } from '../model-params.ts'
 import { usableInputTokens } from '../output-budget.ts'
+import { subscriptionModelOf } from '../subscription-models.ts'
+import { permitsModel, strictEntitlements } from '../entitlement.ts'
 import { Button, Card, Field, Input, Switch, cx } from './ui/primitives.tsx'
 import styles from './ModelsCard.module.css'
 
@@ -54,11 +56,15 @@ export function ModelsCard({ form, config, editable }: {
     () => parseModelParams(config?.modelParamsJson),
     [config?.modelParamsJson],
   )
-  // The catalog is what the gateway granted this account, so a Plus or Pro
-  // subscriber sees their tier's models. An unwritten snapshot falls back to the
-  // bundled Go list, which is also what a first start shows before the read lands.
-  const catalog = useMemo(() => parseCatalog(config?.catalogJson), [config?.catalogJson])
-  const rows = useMemo(() => catalogRowsOf(catalog), [catalog])
+  // Hide unscoped or foreign cached lists rather than displaying seed models.
+  const catalog = catalogForConfig(config)
+  const rows = catalog === undefined ? [] : catalogRowsOf(catalog)
+  const mismatched = catalog === undefined && parseCatalog(config?.catalogJson) !== undefined
+  const refresh = (): void => {
+    void form.mutate([{ op: 'set', path: ['refreshNonce'], value: String(Date.now()) }])
+      .then(accepted => { if (accepted === false) setError('宿主拒绝了刷新请求') })
+      .catch((reason: unknown) => setError(String(reason)))
+  }
   const stored = useMemo(() => parseEnabledModels(config?.enabledModelsJson), [config?.enabledModelsJson])
   // Overlay shown while a write is in flight.
   //
@@ -68,6 +74,20 @@ export function ModelsCard({ form, config, editable }: {
   // means the stored value is the truth.
   const [pending, setPending] = useState<readonly string[] | undefined>(undefined)
   const enabled = pending ?? stored
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<'all' | 'coding' | 'other' | 'image'>('all')
+  const [showBlocked, setShowBlocked] = useState(false)
+  const strictMode = config !== undefined && strictEntitlements(config)
+  const allowedRows = rows.filter(row => config !== undefined && permitsModel(config, row.id))
+  const shownRows = rows.filter(row => {
+    if (strictMode && !showBlocked && !allowedRows.includes(row)) return false
+    const needle = query.trim().toLowerCase()
+    if (needle && !`${row.name} ${row.id}`.toLowerCase().includes(needle)) return false
+    if (filter === 'image') return row.imageGeneration === true
+    if (filter === 'coding') return subscriptionModelOf(row.id).kind === 'coding'
+    if (filter === 'other') return row.imageGeneration !== true && subscriptionModelOf(row.id).kind !== 'coding'
+    return true
+  })
   const [editing, setEditing] = useState<string | undefined>(undefined)
   const [draftContext, setDraftContext] = useState('')
   const [draftMax, setDraftMax] = useState('')
@@ -92,7 +112,7 @@ export function ModelsCard({ form, config, editable }: {
       : [...current, model]
     // Writing the full catalog back means "all enabled" again; store empty so a
     // future model added to the seed is picked up without re-saving.
-    const allOn = next.length === rows.length
+    const allOn = rows.every(row => next.includes(row.id))
     // Paint first: a checkbox that stays still while the write is in flight
     // reads as a broken control even when the write succeeds.
     setPending(next)
@@ -156,43 +176,61 @@ export function ModelsCard({ form, config, editable }: {
 
   return (
     <Card
-      title="可用模型"
-      actions={<span className={styles.cap}>{rows.length} 个</span>}
+      title="网关模型目录"
+      actions={<><span className={styles.cap}>{rows.length} 个</span><Button disabled={!editable} onClick={refresh}>刷新模型</Button></>}
       description={(
         <>
+          <span>{catalog === undefined ? (mismatched ? '已有模型目录缓存，但与当前账号或工作空间不匹配，请刷新。' : '尚未获取当前账号的模型目录，请点击刷新。') : catalog.error ?? (rows.length === 0 ? '网关未返回受支持的模型。' : `网关目录 · ${catalog.accountRef ?? ''} · ${catalog.asOf ?? ''}`)}</span>
+          <span>目录仅代表网关返回结果，不保证剩余额度或实际调用成功。</span>
           <span>
-            关闭后该模型不再出现在会话的模型选择器里，但仍可用 API 直接调用。参数默认值取自各厂商公布的模型规格，留空即沿用。
+            开关控制会话选择器；严格套餐规则同时约束实际请求。
           </span>
           <span>
-            可用输入 = 上下文 − max(输出上限, 上下文/4)。网关按「输入 + max_tokens ≤ 上下文」判超限，
-            而会话界面只量输入，把这个差额算进去才不会在长对话里突然被拒。
+            可用输入按总窗口减去输出预留计算。
           </span>
         </>
       )}
     >
+      <div className={styles.searchRow}>
+        <Field label="搜索模型"><Input value={query} onChange={setQuery} placeholder="名称或模型 ID" /></Field>
+      </div>
+      <div className={styles.editorFoot}>
+        {([{id:'all',label:'全部'}, {id:'coding',label:'Coding Plan'}, {id:'other',label:'其他文本'}, {id:'image',label:'图像'}] as const).map(item => <Button key={item.id} variant={filter === item.id ? 'primary' : 'ghost'} onClick={() => setFilter(item.id)}>{item.label}</Button>)}
+      </div>
+      {strictMode && <div className={styles.editorFoot}><span className={styles.cap}>套餐规则允许 {allowedRows.length} / {rows.length} 个</span><Button onClick={() => setShowBlocked(!showBlocked)}>{showBlocked ? '隐藏未确认模型' : '查看未确认模型'}</Button></div>}
+      <span className={styles.cap}>显示 {shownRows.length} / {rows.length} 个模型</span>
+      {shownRows.length === 0 && rows.length > 0 && <p className={styles.hint}>当前筛选没有匹配模型。</p>}
       <div className={styles.list}>
-        {rows.map((model) => {
-          const base = MODEL_DEFAULTS[model.id]
+        {shownRows.map((model) => {
+          const base = Object.hasOwn(MODEL_DEFAULTS, model.id) ? MODEL_DEFAULTS[model.id] : undefined
           // A model the gateway grants but this build has no documentation for:
           // its numbers below are estimates, and the row says so.
           const undocumented = base === undefined
           // Shown numbers follow the same fallback the request path uses, so the
           // page cannot claim "unknown" for a model that is actually callable
           // with the generic defaults.
-          const effective = base ?? GENERIC_DEFAULTS
+          const effective = paramsOf(model.id, undefined, model.metadata)
           const override = overrides[model.id]
-          const context = override?.contextWindow ?? effective.contextWindow
-          const max = override?.maxTokens ?? effective.maxTokens
+          const resolved = paramsOf(model.id, overrides, model.metadata)
+          const context = resolved.contextWindow
+          const max = resolved.maxTokens
           const isEditing = editing === model.id
-          const on = isModelEnabled(model.id, enabled)
+          const permitted = config !== undefined && permitsModel(config, model.id)
+          const strict = config !== undefined && strictEntitlements(config)
+          const on = permitted && isModelEnabled(model.id, enabled)
+          const billing = subscriptionModelOf(model.id)
           return (
             <div key={model.id} className={cx(styles.model, !on && styles.modelOff)}>
               <div className={styles.modelTop}>
                 <div className={styles.modelMain}>
-                  <Switch checked={on} disabled={!editable} onChange={() => { toggle(model.id) }} label={`在模型列表中${on ? '停用' : '启用'} ${model.name}`} />
+                  <Switch checked={on} disabled={!editable || !permitted} onChange={() => { toggle(model.id) }} label={`在模型列表中${on ? '停用' : '启用'} ${model.name}`} />
                   <div className={styles.modelText}>
-                    <span className={styles.modelName}>{model.name}</span>
+                    <span className={styles.modelName}>{model.name}{model.metadata?.isDefault && ' · 网关默认'}</span>
                     <span className={styles.modelId}>{model.id}</span>
+                    {model.metadata?.cost !== undefined && <span className={styles.modelId}>网关成本等级：{model.metadata.cost}（非套餐倍率）</span>}
+                    {model.imageGeneration !== true && model.metadata?.contextWindow !== undefined && <span className={styles.modelId}>网关声明：上下文 {tokens(model.metadata.contextWindow)}{model.metadata.contextBudget !== undefined ? ` · 输入预算 ${tokens(model.metadata.contextBudget)}` : ''}{model.metadata.maxTokens !== undefined ? ` · 输出预算 ${tokens(model.metadata.maxTokens)}` : ''}</span>}
+                    {strict && <span className={styles.modelId}>{permitted ? '已确认 · 允许调用' : '未通过确认 · 阻止调用'}</span>}
+                    <span className={styles.modelId}>{billing.kind === 'coding' ? `Coding Plan 常规倍率 ${billing.multiplier}×（参考）` : billing.kind === 'flagship' || billing.kind === 'media' ? `${billing.kind === 'media' ? '媒体模型' : '旗舰模型'} · Go ${billing.minimumTier === 'plus' ? 'Plus' : 'Pro'} 起` : '官网归属待核验'}</span>
                   </div>
                 </div>
                 {/* A generation model has no context window, no max_tokens and
@@ -205,7 +243,7 @@ export function ModelsCard({ form, config, editable }: {
                       {context !== undefined && max !== undefined ? `（可用输入 ${tokens(usableInputTokens(context, max))}）` : ''}
                       {' · '}输出 {max === undefined ? '未知' : tokens(max)}
                       {override !== undefined && <span className={styles.edited}>（已改）</span>}
-                      {undocumented && <span className={styles.generic}>参数未收录</span>}
+                      {undocumented && <span className={styles.generic}>{model.metadata ? '网关声明／待核验' : '参数未收录 · 通用默认值'}</span>}
                     </span>
                     <Button
                       disabled={!editable}
@@ -231,14 +269,18 @@ export function ModelsCard({ form, config, editable }: {
                 )}
               </div>
 
-              {model.imageGeneration !== true && undocumented && (
+              {model.imageGeneration !== true && undocumented && isEditing && (
                 <p className={styles.hint}>
-                  插件未收录该模型的官方规格，上面是通用默认值（上下文 1M、输出 128K、全部思考档位）。
-                  请按厂商文档核对后点「改参数」修改；改过的值不再显示此提示。
+                  插件未收录该模型的已验证规格。{model.metadata ? '优先采用网关声明，缺失字段使用通用默认值。' : '上面是通用默认值（上下文 1M、输出 128K、全部思考档位）。'}
+                  请按厂商文档核对后点「改参数」修改。
                 </p>
               )}
               {model.imageGeneration !== true && isEditing && (
                 <div className={styles.editor}>
+                  <div className={styles.editorFoot}>
+                    <span className={styles.cap}>总窗口档位</span>
+                    {Array.from(new Set([Math.floor(effective.contextWindow / 4), Math.floor(effective.contextWindow / 2), effective.contextWindow])).filter(n => n >= MIN_CONTEXT_WINDOW).map(n => <Button key={n} variant={draftContext === String(n) ? 'primary' : 'ghost'} onClick={() => setDraftContext(String(n))}>{tokens(n)}</Button>)}
+                  </div>
                   <div className={styles.editorRow}>
                     <Field label="上下文窗口">
                       <Input

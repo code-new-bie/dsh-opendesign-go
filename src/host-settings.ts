@@ -71,6 +71,7 @@ function errorCodeOf(error: unknown): string | undefined {
  * the user made.
  */
 const lastWritten = new WeakMap<object, Map<string, string>>()
+const mountedSettings = new WeakMap<object, ProfileSettings>()
 
 /** The per-context record of what was written, created on first use. */
 function writtenFor(ctx: object): Map<string, string> {
@@ -100,6 +101,7 @@ export function installHostSettings(ctx: Context): void {
     }
     settingsCtx.effect(() => {
       const dispose = settings.configure!({ auto: false }, ctx.fiber)
+      mountedSettings.set(ctx, settings as ProfileSettings)
       // Report exactly what the host sees: whether this entry reached a form at
       // all, and which namespaces did. A page receiving no mirror is otherwise
       // indistinguishable from a plugin that failed to activate.
@@ -113,7 +115,10 @@ export function installHostSettings(ctx: Context): void {
         + `own=${own === undefined ? 'ABSENT' : `present(auto=${String(own.autoGenerate)})`}, `
         + `ns=[${rows.map((row) => row.ns).join(', ')}])`,
       )
-      return dispose
+      return () => {
+        if (mountedSettings.get(ctx) === settings) mountedSettings.delete(ctx)
+        dispose()
+      }
     })
   })
 }
@@ -141,7 +146,7 @@ export function installHostSettings(ctx: Context): void {
 export function fieldWriterOf(ctx: Context): ((field: string, json: string) => Promise<boolean>) | undefined {
   /** Resolve the settings service at write time, not at capture time. */
   const settingsOf = (): ProfileSettings | undefined => {
-    const settings = ctx.get('settings') as ProfileSettings | undefined
+    const settings = mountedSettings.get(ctx) ?? ctx.get('settings') as ProfileSettings | undefined
     if (settings === undefined || typeof settings.update !== 'function'
       || typeof settings.describe !== 'function' || settings.writable !== true) return undefined
     return settings

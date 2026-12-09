@@ -32,6 +32,7 @@
  */
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import { catalogRowsOf, parseCatalog } from './catalog.ts'
+import { permitsModel } from './entitlement.ts'
 import { GATEWAY_CODES } from './gateway-error.ts'
 import { extensionOf, generateImages } from './image-generation.ts'
 import type { AttachmentsSeam } from './image-bytes.ts'
@@ -87,7 +88,7 @@ export interface ImageToolDependencies {
  */
 export function imageModelsOf(config: OpenDesignConfig): string[] {
   const rows = catalogRowsOf(parseCatalog(config.catalogJson))
-  const images = rows.filter((row) => row.imageGeneration === true)
+  const images = rows.filter((row) => row.imageGeneration === true && permitsModel(config, row.id))
   const enabled = config.enabledModels ?? []
   if (enabled.length === 0) return images.map((row) => row.id)
   const chosen = images.filter((row) => enabled.includes(row.id))

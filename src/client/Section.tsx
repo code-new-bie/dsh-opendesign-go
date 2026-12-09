@@ -13,7 +13,7 @@
  *
  * @module dsh-opendesign-go/client/Section
  */
-import { useMemo, useState, useEffect, useSyncExternalStore } from 'react'
+import { useId, useMemo, useState, useEffect, useSyncExternalStore } from 'react'
 import type { ReactElement } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { PROFILE_ENTRY_ID, PROTOCOL_IDS, PROTOCOL_LABELS } from '../config-contract.ts'
@@ -21,16 +21,17 @@ import type { OpenDesignConfig, ProtocolId } from '../config-contract.ts'
 import type { UsageSnapshot } from '../usage-contract.ts'
 import { parseReport, parseUsage } from '../usage-contract.ts'
 import { parseRouteDiagnostics } from '../diagnostics.ts'
-import { GO_DESIGN_PLAN_MODELS } from '../catalog.ts'
+import { catalogForConfig } from '../catalog.ts'
 import { QuotaCard } from './QuotaCard.tsx'
 import { BillingCard } from './BillingCard.tsx'
 import { parseBaseline, parsePlanOverrides, planOf } from '../plans.ts'
-import { parseVersionLine, versionStateOf } from '../update-check.ts'
+import { parseForkVersionLine, forkVersionStateOf, FORK_RELEASES_URL } from '../update-check.ts'
 import { relativeTime } from './usage-format.ts'
 import { explainRouteProblem, modelCountOf } from './route-explanation.ts'
 import { UsageCard } from './UsageCard.tsx'
 import { AccountsCard } from './AccountsCard.tsx'
 import { ModelsCard } from './ModelsCard.tsx'
+import { EntitlementCard } from './EntitlementCard.tsx'
 import type { ChannelState, ExecuteAccountCommand } from './accounts-controller.ts'
 import type { RunUpdate, UpdateChannelState, UpdateOutcome } from './update-controller.ts'
 import { Badge, Button, Card, Row, Switch, cx } from './ui/primitives.tsx'
@@ -66,6 +67,10 @@ export function OpenDesignSection({
   installFromGithub,
   updateState,
 }: OpenDesignSectionInjected): ReactElement {
+  const tabs = [{ id: 'overview', label: '概览' }, { id: 'models', label: '模型' }, { id: 'connection', label: '连接与账号' }, { id: 'advanced', label: '高级' }] as const
+  type Tab = typeof tabs[number]['id']
+  const [tab, setTab] = useState<Tab>('overview')
+  const tabId = useId()
   const snapshot = useSyncExternalStore(
     (listener) => form.subscribe(listener),
     () => form.getSnapshot(),
@@ -84,7 +89,11 @@ export function OpenDesignSection({
   // Local accounting: produced by this plugin's own adapter, so it needs no
   // console session and is the primary usage surface.
   const report = useMemo(() => parseReport(value?.reportJson), [value?.reportJson])
-  const routeState = useMemo(() => parseRouteDiagnostics(value?.diagnosticsJson), [value?.diagnosticsJson])
+  const cachedRouteState = useMemo(() => parseRouteDiagnostics(value?.diagnosticsJson), [value?.diagnosticsJson])
+  const staleRouteState = cachedRouteState !== undefined && value !== undefined && (
+    cachedRouteState.enabled !== enabled || (value.autoSwitch !== true && cachedRouteState.triedRef !== value.apiKeyEnv)
+  )
+  const routeState = staleRouteState ? undefined : cachedRouteState
   // Plan row: the advertised allowance is a default, so an operator override
   // wins. `plan` stays undefined for a tier this build does not know, and the
   // billing card then omits that row rather than inventing a cap.
@@ -96,8 +105,8 @@ export function OpenDesignSection({
   // Version snapshot written by the startup check. An empty field means the
   // check has not run or its write was refused, and that reads as "unknown" —
   // never as "up to date". Telling those apart is the point of this line.
-  const versionLine = useMemo(() => parseVersionLine(value?.updateJson), [value?.updateJson])
-  const versionState = versionStateOf(versionLine)
+  const versionLine = useMemo(() => parseForkVersionLine(value?.updateJson), [value?.updateJson])
+  const versionState = forkVersionStateOf(versionLine)
   const checkedAt = versionLine.checkedAt === undefined ? undefined : Date.parse(versionLine.checkedAt)
   const checkedAgo = relativeTime(versionLine.checkedAt)
   // The check runs on every start, so a snapshot older than a day means the
@@ -110,8 +119,8 @@ export function OpenDesignSection({
   // "未注册" states the symptom, not the cause or the fix.
   const routeProblem = useMemo(() => explainRouteProblem(routeState), [routeState])
   const modelCount = useMemo(
-    () => modelCountOf(routeState, GO_DESIGN_PLAN_MODELS.length),
-    [routeState],
+    () => modelCountOf(routeState, catalogForConfig(value)?.ids.length ?? 0),
+    [routeState, value],
   )
 
   /**
@@ -208,92 +217,33 @@ export function OpenDesignSection({
     window.location.reload()
   }
 
-  /** Which update route is running, so its button can show it and the other waits. */
-  const [updating, setUpdating] = useState<'npm' | 'github' | undefined>(undefined)
-  /** The last outcome, which replaces the buttons until the page is reloaded. */
-  const [outcome, setOutcome] = useState<UpdateOutcome | undefined>(undefined)
-
-  /**
-   * Run one update route and keep its answer.
-   *
-   * Nothing here reloads automatically: a landed update needs the Host to
-   * restart before it is live, and a reload in the middle of that would read as
-   * "nothing happened". The outcome stays on screen instead.
-   * @param kind - which route to run.
-   * @param run - that route's executor.
-   * @param version - the version to install.
-   */
-  const runUpdate = (kind: 'npm' | 'github', run: RunUpdate, version: string): void => {
-    setUpdating(kind)
-    setOutcome(undefined)
-    void run(version).then((answer) => {
-      setUpdating(undefined)
-      setOutcome(answer)
-    }).catch((error: unknown) => {
-      // The executors already turn failures into messages; reaching here means a
-      // programming error, which still must not leave the button spinning.
-      setUpdating(undefined)
-      setOutcome({ ok: false, message: String(error) })
-    })
-  }
-
   return (
     <div className={cx(tokens.scope, styles.page)}>
       <header className={styles.header}>
         <h1 className={styles.title}>OpenDesign Go</h1>
-        <p className={styles.subtitle}>选择会话中显示的 OpenDesign Go 模型，并调整其设置。</p>
+        <p className={styles.subtitle}>管理订阅、模型与连接</p>
       </header>
 
-      <div className={cx(
-        styles.versionBar,
-        versionState === 'outdated' && styles.versionBarAlert,
-        versionState === 'unknown' && styles.versionBarQuiet,
-      )}>
-        <span className={styles.versionNumber}>本机 {versionLine.current}</span>
-        <span className={styles.footerSep}>·</span>
-        <span>GitHub {versionLine.github === undefined ? '未知' : `v${versionLine.github}`}</span>
-        <span className={styles.footerSep}>·</span>
-        <span>npm {versionLine.npm ?? '未知'}</span>
-        <span className={styles.footerSep}>·</span>
-        <span className={styles.versionState}>
-          {versionState === 'outdated'
-            ? '有新版本'
-            : versionState === 'current' ? '已是最新' : '无法检查更新'}
-        </span>
-        {versionState === 'outdated' && (
-          <span className={styles.versionActions}>
-            {versionLine.aheadOf.includes('npm') && (
-              <Button
-                variant="primary"
-                disabled={updating !== undefined}
-                onClick={() => { runUpdate('npm', updateFromNpm, versionLine.npm ?? versionLine.current) }}
-              >
-                {updating === 'npm' ? '更新中…' : '一键更新'}
-              </Button>
-            )}
-            {versionLine.aheadOf.includes('github') && (
-              <Button
-                variant={versionLine.aheadOf.includes('npm') ? 'ghost' : 'primary'}
-                disabled={updating !== undefined}
-                onClick={() => { runUpdate('github', installFromGithub, versionLine.github ?? versionLine.current) }}
-              >
-                {updating === 'github' ? '安装中…' : '从 GitHub 装'}
-              </Button>
-            )}
-          </span>
-        )}
-        {outcome !== undefined && <span className={styles.versionFoot}>{outcome.message}</span>}
-        {versionLine.stale && versionLine.writtenBy !== undefined && (
-          <span className={styles.versionFoot}>
-            快照由 {versionLine.writtenBy} 写入，远端数字暂不可用
-          </span>
-        )}
-        {checkedAgo !== undefined && (
-          <span className={checkedStale ? styles.versionFootWarn : styles.versionFoot}>
-            上次检查：{checkedAgo}
-          </span>
-        )}
-        <span className={styles.versionFoot}>更新通道：{updateState()}</span>
+      <div className={styles.dashboardHeader}>
+        <div className={styles.dashboardIdentity}>
+          <span className={styles.subtitle}>当前账号</span>
+          <strong>{value?.accounts?.find(a => a.apiKeyEnv === value.apiKeyEnv)?.name ?? value?.apiKeyEnv ?? '未配置'}</strong>
+        </div>
+        <Badge tone={enabled && routeState?.registered ? 'ok' : 'warn'}>{!enabled ? '已停用' : routeState?.registered ? '已连接' : '待验证'}</Badge>
+        <Switch checked={enabled} disabled={!editable} label="启用 OpenDesign Go" onChange={toggle} />
+      </div>
+      <div role="tablist" aria-label="OpenDesign 设置" className={styles.tabs}>
+        {tabs.map((item, index) => (
+          <button key={item.id} type="button" role="tab" id={`${tabId}-${item.id}`} aria-controls={`${tabId}-panel-${item.id}`} aria-selected={tab === item.id}
+            tabIndex={tab === item.id ? 0 : -1} className={cx(styles.tab, tab === item.id && styles.tabActive)} onClick={() => setTab(item.id)}
+            onKeyDown={event => {
+              const target = event.key === 'ArrowRight' ? (index + 1) % tabs.length : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : undefined
+              if (target === undefined) return
+              event.preventDefault()
+              const next = tabs[target]
+              if (next !== undefined) { setTab(next.id); document.getElementById(`${tabId}-${next.id}`)?.focus() }
+            }}>{item.label}</button>
+        ))}
       </div>
 
       {snapshot.status === 'loading' && (
@@ -331,75 +281,12 @@ export function OpenDesignSection({
           <ul className={styles.noticeList}>
             {routeProblem.causes.map((cause) => <li key={cause.text}>{cause.text}</li>)}
           </ul>
-          <div className={styles.noticeFoot}>最新状态见页面下方的「路由状态」。</div>
+          <div className={styles.noticeFoot}>详情见「高级 → 路由状态」。</div>
         </div>
       )}
 
-      <Card
-        title="启用 OpenDesign Go"
-        description="关闭后，本插件提供的模型会从会话选择器中移除。"
-        actions={(
-          <Switch
-            checked={enabled}
-            disabled={!editable}
-            label="启用 OpenDesign Go"
-            onChange={toggle}
-          />
-        )}
-      >
-        <Row
-          label="在输入框旁显示额度"
-          hint="始终显示 5 小时与 7 天的剩余额度，点开可看每条窗口的明细与钱包余额。"
-        >
-          <Switch
-            checked={value?.composerUsage ?? true}
-            disabled={!editable}
-            label="在输入框旁显示额度"
-            onChange={(next) => { void form.set('composerUsage', next) }}
-          />
-        </Row>
-        <Row
-          label="接口协议"
-          hint="三条协议由同一网关提供、计费相同。Chat Completions 与 Anthropic 都返回模型自己的完整思维链；Responses 只返回被改写的摘要，且预算紧张时空回答略多。"
-        >
-          <div className={styles.protocolPicker}>
-            {PROTOCOL_IDS.map((id) => (
-              <Button
-                key={id}
-                variant={(value?.protocol ?? 'chat') === id ? 'primary' : 'ghost'}
-                disabled={!editable}
-                onClick={() => { pickProtocol(id) }}
-              >
-                {PROTOCOL_LABELS[id]}
-              </Button>
-            ))}
-          </div>
-        </Row>
-      </Card>
-
+      <div role="tabpanel" id={`${tabId}-panel-connection`} aria-labelledby={`${tabId}-connection`} hidden={tab !== 'connection'} className={styles.tabPanel}>
       <AccountsCard form={form} config={value} editable={editable} execute={execute} channelState={channelState} />
-
-      <ModelsCard form={form} config={value} editable={editable} />
-
-      <QuotaCard
-        snapshot={usage}
-        loading={false}
-        ledgerCostUsd={report?.costUsd}
-        onRefresh={editable ? refreshQuota : undefined}
-        refreshing={refreshing}
-      />
-
-      <BillingCard
-        snapshot={usage}
-        plan={plan}
-        measuredUsd={report?.costUsd}
-        baseline={baseline}
-        onAlign={usage === undefined ? undefined : align}
-        editable={editable}
-      />
-
-      <UsageCard report={report} />
-
       <Card
         title="额度来源"
         description="决定 5 小时 / 7 天额度从哪里读取。"
@@ -424,6 +311,96 @@ export function OpenDesignSection({
         )}
       </Card>
 
+      </div>
+      <div role="tabpanel" id={`${tabId}-panel-models`} aria-labelledby={`${tabId}-models`} hidden={tab !== 'models'} className={styles.tabPanel}>
+      <EntitlementCard form={form} config={value} editable={editable} />
+      <ModelsCard form={form} config={value} editable={editable} />
+
+      </div>
+      <div role="tabpanel" id={`${tabId}-panel-overview`} aria-labelledby={`${tabId}-overview`} hidden={tab !== 'overview'} className={styles.tabPanel}>
+      <QuotaCard
+        snapshot={usage}
+        loading={false}
+        ledgerCostUsd={report?.costUsd}
+        onRefresh={editable ? refreshQuota : undefined}
+        refreshing={refreshing}
+      />
+
+      <BillingCard
+        snapshot={usage}
+        plan={plan}
+        measuredUsd={report?.costUsd}
+        baseline={baseline}
+        onAlign={usage === undefined ? undefined : align}
+        editable={editable}
+      />
+
+      <UsageCard report={report} />
+
+      </div>
+      <div role="tabpanel" id={`${tabId}-panel-advanced`} aria-labelledby={`${tabId}-advanced`} hidden={tab !== 'advanced'} className={styles.tabPanel}>
+      <div className={cx(
+        styles.versionBar,
+        versionState === 'outdated' && styles.versionBarAlert,
+        versionState === 'unknown' && styles.versionBarQuiet,
+      )}>
+        <span className={styles.versionNumber}>本机 {versionLine.current}</span>
+        <span className={styles.footerSep}>·</span>
+        <span>GitHub {versionLine.github === undefined ? '未知' : `v${versionLine.github}`}</span>
+        <span className={styles.footerSep}>·</span>
+        <span>Fork 独立更新 · npm 已禁用</span>
+        <span className={styles.footerSep}>·</span>
+        <span className={styles.versionState}>
+          {versionState === 'outdated'
+            ? '有新版本'
+            : versionState === 'current' ? '已是最新' : '无法检查更新'}
+        </span>
+        <a className={styles.link} href={FORK_RELEASES_URL} target="_blank" rel="noreferrer noopener">查看 Fork 发布</a>
+        {versionLine.stale && versionLine.writtenBy !== undefined && (
+          <span className={styles.versionFoot}>
+            快照由 {versionLine.writtenBy} 写入，远端数字暂不可用
+          </span>
+        )}
+        {checkedAgo !== undefined && (
+          <span className={checkedStale ? styles.versionFootWarn : styles.versionFoot}>
+            上次检查：{checkedAgo}
+          </span>
+        )}
+        <span className={styles.versionFoot}>更新通道：{updateState()}</span>
+      </div>
+
+      <Card title="推理与显示" description="全局默认设置">
+        <Row
+          label="在输入框旁显示额度"
+          hint="始终显示 5 小时与 7 天的剩余额度，点开可看每条窗口的明细与钱包余额。"
+        >
+          <Switch
+            checked={value?.composerUsage ?? true}
+            disabled={!editable}
+            label="在输入框旁显示额度"
+            onChange={(next) => { void form.set('composerUsage', next) }}
+          />
+        </Row>
+        <Row
+          label="接口协议"
+          hint="三种协议由同一网关提供。模型实际兼容性与返回格式可能不同。"
+        >
+          <div className={styles.protocolPicker}>
+            {PROTOCOL_IDS.map((id) => (
+              <Button
+                key={id}
+                variant={(value?.protocol ?? 'chat') === id ? 'primary' : 'ghost'}
+                disabled={!editable}
+                onClick={() => { pickProtocol(id) }}
+              >
+                {PROTOCOL_LABELS[id]}
+              </Button>
+            ))}
+          </div>
+        </Row>
+      </Card>
+
+
       <Card
         title="路由状态"
         description="本插件在宿主里的注册结果，与额度无关。"
@@ -432,7 +409,7 @@ export function OpenDesignSection({
           : routeState.registered ? <Badge tone="ok">已注册</Badge> : <Badge tone="warn">未注册</Badge>}
       >
         {routeState === undefined ? (
-          <p className={styles.routeLine}>宿主尚未上报路由状态。重启后若仍为空，说明插件未完成激活。</p>
+          <p className={styles.routeLine}>{staleRouteState ? '旧路由诊断与当前开关或账号不一致，等待宿主重新上报；请刷新模型或完整重启 DSH。' : '宿主尚未上报路由状态。重启后若仍为空，说明插件未完成激活。'}</p>
         ) : (
           <>
             <p className={styles.routeLine}>
@@ -440,7 +417,7 @@ export function OpenDesignSection({
               <span className={styles.footerSep}>·</span>
               <span>凭据={routeState.credentialResolved ? '已解析' : '未解析'}（{routeState.triedRef || '无'}）</span>
               <span className={styles.footerSep}>·</span>
-              <span>声明模型 {modelCount.count} 个</span>
+              <span>目录模型 {modelCount.count} 个</span>
               {routeState.lastError !== undefined && (
                 <>
                   <span className={styles.footerSep}>·</span>
@@ -450,7 +427,7 @@ export function OpenDesignSection({
             </p>
             {modelCount.stale && (
               <p className={styles.routeLine}>
-                宿主缓存的是 {routeState.modelCount} 个，与本版本的 {modelCount.count} 个不一致。
+                宿主缓存的是 {routeState.modelCount} 个，与当前目录的 {modelCount.count} 个不一致。
                 缓存只在写回成功时刷新，而写回要抢 profile 的写锁；上面的数字以本版本目录为准。
               </p>
             )}
@@ -459,17 +436,18 @@ export function OpenDesignSection({
       </Card>
 
       <div className={styles.footer}>
-        <a className={styles.link} href="https://github.com/EliteOtaku/dsh-opendesign-go" target="_blank" rel="noreferrer noopener">
+        <a className={styles.link} href="https://github.com/code-new-bie/dsh-opendesign-go" target="_blank" rel="noreferrer noopener">
           GitHub 仓库 · 欢迎 Star ★
         </a>
         <span className={styles.footerSep}>|</span>
-        <a className={styles.link} href="https://github.com/EliteOtaku/dsh-opendesign-go#readme" target="_blank" rel="noreferrer noopener">
+        <a className={styles.link} href="https://github.com/code-new-bie/dsh-opendesign-go#readme" target="_blank" rel="noreferrer noopener">
           文档
         </a>
         <span className={styles.footerSep}>|</span>
-        <a className={styles.link} href="https://github.com/EliteOtaku/dsh-opendesign-go/issues" target="_blank" rel="noreferrer noopener">
+        <a className={styles.link} href="https://github.com/code-new-bie/dsh-opendesign-go/issues" target="_blank" rel="noreferrer noopener">
           反馈问题
         </a>
+      </div>
       </div>
     </div>
   )

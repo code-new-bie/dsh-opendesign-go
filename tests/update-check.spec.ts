@@ -283,3 +283,24 @@ describe('snapshotOf', () => {
       .toEqual({ current: '0.1.16', npm: '0.1.14', checkedAt: '2026-11-08T09:00:00.000Z' })
   })
 })
+
+describe('fork update isolation', () => {
+  it('only accepts a stable release with a tarball and queries the fork', async () => {
+    const { fetchForkRelease, FORK_LATEST_RELEASE_URL } = await import('../src/update-check.ts')
+    const calls: string[] = []
+    const response = (async (url: string) => {
+      calls.push(url)
+      return { ok: true, json: async () => ({ draft: false, prerelease: false, tag_name: 'v0.1.25', assets: [{ name: 'dsh-opendesign-go-0.1.25.tgz' }] }) }
+    }) as unknown as typeof fetch
+    expect(await fetchForkRelease(response)).toBe('0.1.25')
+    expect(calls).toEqual([FORK_LATEST_RELEASE_URL])
+    expect(calls[0]).toContain('code-new-bie/dsh-opendesign-go')
+    expect(await fetchForkRelease(respondWith({ draft: false, prerelease: false, tag_name: 'v0.1.25', assets: [] }))).toBeUndefined()
+  })
+  it('does not reuse upstream update caches', async () => {
+    const { forkSnapshotOf, parseForkVersionLine, forkVersionStateOf } = await import('../src/update-check.ts')
+    const { PLUGIN_VERSION } = await import('../src/config-contract.ts')
+    expect(forkVersionStateOf(parseForkVersionLine(JSON.stringify({ current: PLUGIN_VERSION, github: '999.0.0', npm: '999.0.0' })))).toBe('unknown')
+    expect(forkVersionStateOf(parseForkVersionLine(forkSnapshotOf('999.0.0')))).toBe('outdated')
+  })
+})

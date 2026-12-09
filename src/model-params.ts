@@ -42,6 +42,53 @@ export interface ModelParamOverride {
   readonly maxTokens?: number
 }
 
+/** Optional, bounded model metadata advertised by the gateway. */
+export interface GatewayModelMetadata {
+  /** Console-facing gateway input budget, not a measured hard context limit. */
+  readonly contextBudget?: number
+  readonly cost?: string
+  readonly capability?: string
+  readonly isDefault?: true
+  readonly name?: string
+  readonly contextWindow?: number
+  readonly maxTokens?: number
+  readonly inputModalities?: readonly ModelModality[]
+  readonly reasoningEfforts?: readonly ReasoningEffortName[]
+}
+
+const EFFORT_IDS: readonly ReasoningEffortName[] = ['none','minimal','low','medium','high','xhigh','ultra','max']
+
+/** Validate untrusted catalog fields before persisting or using them. */
+export function sanitizeGatewayMetadata(raw: unknown): GatewayModelMetadata | undefined {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const r = raw as Record<string, unknown>
+  const integer = (n: unknown, min: number, max: number): number | undefined =>
+    typeof n === 'number' && Number.isInteger(n) && n >= min && n <= max ? n : undefined
+  const contextWindow = integer(r.contextWindow, 1_000, 10_000_000)
+  const maxTokens = integer(r.maxTokens, 1, 1_000_000)
+  const contextBudget = integer(r.contextBudget, 1, 10_000_000)
+  const label = (v: unknown): string | undefined => typeof v === 'string' && /^[a-z_]{1,40}$/u.test(v) ? v : undefined
+  const cost = label(r.cost)
+  const capability = label(r.capability)
+  const name = typeof r.name === 'string' && r.name.trim().length > 0 && r.name.length <= 160 ? r.name.trim() : undefined
+  const input = Array.isArray(r.inputModalities)
+    ? (['text', 'image'] as const).filter(v => (r.inputModalities as unknown[]).includes(v)) : []
+  const efforts = Array.isArray(r.reasoningEfforts)
+    ? EFFORT_IDS.filter(v => (r.reasoningEfforts as unknown[]).includes(v)) : []
+  const metadata: GatewayModelMetadata = {
+    ...(contextBudget === undefined ? {} : { contextBudget }),
+    ...(cost === undefined ? {} : { cost }),
+    ...(capability === undefined ? {} : { capability }),
+    ...(r.isDefault === true ? { isDefault: true as const } : {}),
+    ...(name === undefined ? {} : { name }),
+    ...(contextWindow === undefined ? {} : { contextWindow }),
+    ...(maxTokens === undefined ? {} : { maxTokens }),
+    ...(input.includes('text') ? { inputModalities: input } : {}),
+    ...(efforts.length ? { reasoningEfforts: efforts } : {}),
+  }
+  return Object.keys(metadata).length === 0 ? undefined : metadata
+}
+
 /**
  * Model limits, taken from each vendor's own documentation.
  *
@@ -186,11 +233,20 @@ export function parseModelParams(raw: string | undefined): Record<string, ModelP
 export function paramsOf(
   model: string,
   overrides: Readonly<Record<string, ModelParamOverride>> | undefined,
+  metadata?: GatewayModelMetadata,
 ): ModelParams {
   // An id the table does not carry still gets numbers: the gateway granted it,
   // so it is callable, and returning undefined here hid every parameter from the
   // picker instead of flagging them as estimates.
-  const base = MODEL_DEFAULTS[model] ?? GENERIC_DEFAULTS
+  // Known, measured capabilities take precedence over potentially inconsistent
+  // gateway announcements. Unknown models use validated advertised fields.
+  const known = Object.hasOwn(MODEL_DEFAULTS, model) ? MODEL_DEFAULTS[model] : undefined
+  const base = known ?? {
+    contextWindow: metadata?.contextWindow ?? GENERIC_DEFAULTS.contextWindow,
+    maxTokens: metadata?.maxTokens ?? GENERIC_DEFAULTS.maxTokens,
+    inputModalities: metadata?.inputModalities ?? GENERIC_DEFAULTS.inputModalities,
+    reasoningEfforts: metadata?.reasoningEfforts ?? GENERIC_DEFAULTS.reasoningEfforts,
+  }
   const override = overrides?.[model]
   if (override === undefined) return base
   return {

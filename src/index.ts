@@ -23,8 +23,10 @@ import { Config, assertApiKeyEnv, assertBaseURL, readConfig } from './config.ts'
 import type { LiveConfig } from './config.ts'
 import { DISPLAY_NAME, PROVIDER_ID, SETTINGS_NAMESPACE } from './config-contract.ts'
 import type { OpenDesignConfig } from './config-contract.ts'
-import { GO_DESIGN_PLAN_MODELS, isImageModel, listSeedModels } from './catalog.ts'
-import { fetchGatewayModels } from './catalog-fetch.ts'
+import { catalogScope, catalogForConfig, isImageModel, isSupportedOutput, listSeedModels } from './catalog.ts'
+import { readGatewayModels } from './catalog-fetch.ts'
+import { strictEntitlements } from './entitlement.ts'
+import type { GatewayModelMetadata } from './model-params.ts'
 import { accountsOf, assertAccounts } from './accounts.ts'
 import { LedgerStore } from './ledger-store.ts'
 import { costOf, summarize } from './usage-ledger.ts'
@@ -36,7 +38,7 @@ import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { join } from 'node:path'
 import { parseRecoveredProviders, scanSessions } from './session-usage.ts'
 import { nextRetries, readDue } from './quota-cadence.ts'
-import { fetchLatestRelease, fetchLatestTag, snapshotOf } from './update-check.ts'
+import { fetchForkRelease, forkSnapshotOf } from './update-check.ts'
 import { imageResolverOf } from './image-bytes.ts'
 import type { AttachmentsSeam } from './image-bytes.ts'
 import { homedir } from 'node:os'
@@ -229,7 +231,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
    * would never fire — the throttle is what keeps a 60-second poll from becoming
    * 1,440 profile-level file locks a day.
    */
-  let pendingUsage: UsageSnapshot | undefined
+  let pendingUsage: { source: string; snapshot: UsageSnapshot } | undefined
   /** Most recent reading that carried numbers, and the source it belongs to. */
   let lastGoodUsage: { readonly source: string, readonly snapshot: UsageSnapshot } | undefined
 
@@ -256,9 +258,11 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     intervalMs: PUBLISH_MIN_INTERVAL_MS,
     clock: systemClock,
     publish: () => {
-      const snapshot = pendingUsage
-      if (snapshot === undefined) return
+      const pending = pendingUsage
+      if (pending === undefined) return
       pendingUsage = undefined
+      if (pending.source !== usageSource(current())) return
+      const snapshot = pending.snapshot
       const write = fieldWriterOf(ctx)
       if (write === undefined) return
       // Refusals are left to the next poll: this field is republished by the
@@ -305,11 +309,13 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
         }
       } else {
         ctx.logger.info(`llm-opendesign-go: reading quota via vela (${vela.via}) ${vela.path}`)
-        snapshot = await readVelaUsage(vela.path, config.workspaceId)
+        const workspace = config.accounts?.find(account => account.apiKeyEnv === config.apiKeyEnv)?.workspaceId ?? config.workspaceId
+        snapshot = await readVelaUsage(vela.path, workspace)
       }
     } else {
       snapshot = await usage.read()
     }
+    if (usageSource(config) !== usageSource(current())) return undefined
     if (usable(snapshot)) {
       lastGoodUsage = { source: usageSource(config), snapshot }
     } else if (lastGoodUsage !== undefined && lastGoodUsage.source === usageSource(config)) {
@@ -323,7 +329,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     // finished. They differ when a failure kept the previous numbers, and the
     // page settles its refresh button on this one.
     snapshot = { ...snapshot, attemptedAt: new Date().toISOString() }
-    pendingUsage = snapshot
+    pendingUsage = { source: usageSource(config), snapshot }
     usageThrottle.request(options.force === true)
     ctx.logger.info(`llm-opendesign-go: quota ${usage.describe(snapshot)}`)
     return snapshot
@@ -365,48 +371,63 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
    *
    * `GET {baseURL}/models` answers per entitlement, which is the only way a Plus
    * or Pro subscriber sees the models their tier pays for without this plugin
-   * shipping a table per tier. A failed read falls back to the bundled Go list
-   * so the picker is never empty, and records why so the page can say it.
+   * shipping a table per tier. Failed reads must not grant unverified models.
    * @param ref - credential reference of the account to ask as.
+   * @param key - resolved key from the same credential scope as route registration.
+   * @param check - generation of the route check that owns this read.
    */
-  const publishCatalog = async (ref: string): Promise<void> => {
+  let lastCatalog: { ref: string, scope: string, key: string, asOf: string, ids: string[], imageIds: string[], metadata: Record<string, GatewayModelMetadata> } | undefined
+  let liveCatalog: { scope: string, json: string } | undefined
+  const configForRoute = (): OpenDesignConfig => {
+    const c = current()
+    return { ...c, catalogJson: liveCatalog?.scope === catalogScope(c) ? liveCatalog.json : '{"source":"fallback","ids":[],"imageIds":[]}' }
+  }
+  const publishCatalog = async (ref: string, key: string, check: number): Promise<void> => {
     const write = fieldWriterOf(ctx)
-    if (write === undefined) return
-    const baseURL = current().baseURL
-    const key = await resolveApiKey(ref).catch(() => undefined)
-    // No key means the route is not registered either; writing a fallback
-    // snapshot here would claim a catalog for a route that cannot serve it.
-    if (key === undefined) return
-    const entries = await fetchGatewayModels(baseURL, key)
+    const config = current()
+    const baseURL = config.baseURL
+    const scope = catalogScope(config)
+    ctx.logger.info(`llm-opendesign-go: requesting model directory for ${ref}`)
+    const result = await readGatewayModels(baseURL, key)
+    if (check !== routeCheck || scope !== catalogScope(current()) || !current().enabled) return
+    const entries = result.ok ? result.entries.filter(entry => isSupportedOutput(entry.outputModalities)) : undefined
     const asOf = new Date().toISOString()
     // The gateway mixes chat models with image-generation models, and the two
     // are served by different endpoints, so the snapshot records which is which.
     // An id the gateway did not describe is classified from the known-id table;
     // a declared modality always wins.
+    const previous = !result.ok && result.reason !== 'auth' && lastCatalog?.ref === ref && lastCatalog.scope === scope && lastCatalog.key === key
+      ? lastCatalog : undefined
     const split = entries === undefined
-      ? { ids: GO_DESIGN_PLAN_MODELS.map((model) => model.id), imageIds: [] as string[] }
+      ? { ids: previous?.ids ?? [], imageIds: previous?.imageIds ?? [], metadata: previous?.metadata ?? {} }
       : {
         ids: entries.map((entry) => entry.id),
+        metadata: Object.fromEntries(entries.flatMap(entry => entry.metadata === undefined ? [] : [[entry.id, entry.metadata] as const])),
         imageIds: entries
           .filter((entry) => isImageModel(entry.id, entry.outputModalities))
           .map((entry) => entry.id),
       }
+    if (entries !== undefined) lastCatalog = { ref, scope, key, asOf, ...split }
+    else if (previous === undefined) lastCatalog = undefined
     const payload = entries === undefined
       ? {
-        asOf,
+        asOf: previous?.asOf ?? asOf,
+        scope, accountRef: ref,
         source: 'fallback',
-        ids: split.ids,
-        error: '未能读取网关模型目录，正在显示内置的 Go 套餐列表',
+        ...split,
+        error: result.ok ? '目录读取失败' : (result.reason === 'auth' ? `模型目录鉴权失败（HTTP ${result.status}）` : result.reason === 'http' ? `模型目录请求失败（HTTP ${result.status}）` : result.reason === 'invalid' ? '模型目录响应格式不兼容' : '模型目录网络连接失败或超时') + (previous === undefined ? '，暂无已确认模型' : '，显示本次运行中同一凭据的上次目录'),
       }
-      : { asOf, source: 'gateway', ids: split.ids, ...(split.imageIds.length === 0 ? {} : { imageIds: split.imageIds }) }
+      : { asOf, scope, accountRef: ref, source: 'gateway', ...split }
     ctx.logger.info(
-      `llm-opendesign-go: catalog ${payload.source} (${split.ids.length} models, ${split.imageIds.length} image)`,
+      `llm-opendesign-go: catalog ${payload.source} (${split.ids.length} models, ${split.imageIds.length} image)${result.ok ? '' : ` reason=${result.reason} status=${result.status ?? 'n/a'}`}`,
     )
     const json = JSON.stringify(payload)
-    void catalogRetry.publish(
+    liveCatalog = { scope, json }
+    announceModelChanges()
+    if (write !== undefined) void catalogRetry.publish(
       () => ({ fingerprint: json, json }),
-      (value) => write('catalogJson', value),
-    )
+      (value) => check === routeCheck && scope === catalogScope(current()) ? write('catalogJson', value) : Promise.resolve(false),
+    ).then(stored => { if (check === routeCheck) ctx.logger.info(`llm-opendesign-go: catalog cache ${stored ? 'stored' : 'not stored'}`) })
   }
 
   // One registry read per start, and one more a minute later when the first
@@ -421,17 +442,17 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   /** Read both versions, record the snapshot, and report whether both answered. */
   const checkVersions = async (): Promise<boolean> => {
     const started = Date.now()
-    const [release, tag] = await Promise.all([fetchLatestRelease(), fetchLatestTag()])
+    const tag = await fetchForkRelease()
     // Logged every time. The fetch helpers swallow failures on purpose — a miss
     // says nothing about whether inference works — but a swallowed failure in
     // the only source of this number leaves the page saying "unknown" with no way
     // to tell a deadline from an HTTP status.
     ctx.logger.info(
-      `llm-opendesign-go: version check npm=${release?.version ?? 'miss'} github=${tag ?? 'miss'} (${Date.now() - started}ms)`,
+      `llm-opendesign-go: fork release check github=${tag ?? 'miss'} (${Date.now() - started}ms)`,
     )
     const write = fieldWriterOf(ctx)
     if (write !== undefined) {
-      const json = snapshotOf(release, tag)
+      const json = forkSnapshotOf(tag)
       // This runs at most twice per start, so a refused write would leave the
       // page with no snapshot at all until the next restart — the one case where
       // a retry is worth more than the lock it costs.
@@ -440,7 +461,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
         (value) => write('updateJson', value),
       )
     }
-    return release !== undefined && tag !== undefined
+    return tag !== undefined
   }
 
   void (async () => {
@@ -450,7 +471,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
 
   /** Configuration inputs that call for a fresh reading. */
   const quotaKey = (config: OpenDesignConfig): string =>
-    `${config.useVelaCredential}|${config.sessionRef}|${config.workspaceId}|${config.refreshNonce}`
+    JSON.stringify([usageSource(config), config.refreshNonce])
   let lastUsageKey = quotaKey(current())
   let retries = 0
   /** Read once, recording whether the result was usable. */
@@ -611,7 +632,9 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
    * @param ref - credential reference of the account to resolve.
    * @returns the usable key, or undefined when nothing is configured for it.
    */
+  let injectedResolver: ((ref: string) => Promise<string | undefined>) | undefined
   const resolveApiKey = async (ref: string): Promise<string | undefined> => {
+    if (injectedResolver !== undefined) return injectedResolver(ref)
     const credentials = ctx.get('credentials')
     const hit = credentials !== undefined
       ? (await credentials.resolve(credentialRef(ref)))?.value
@@ -622,6 +645,23 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
 
   let registration: AdapterRegistrationHandle | undefined
   let routeCheck = 0
+  let announcedModels = ''
+  // The host model directory listens to adapter topology notifications, not the
+  // plugin's private catalog cache. Replace the same route atomically only when
+  // its model-facing facts change; no deregistration gap and no timestamp churn.
+  const announceModelChanges = (): void => {
+    if (registration === undefined) { announcedModels = ''; return }
+    const c = configForRoute()
+    const catalog = catalogForConfig(c)
+    const fingerprint = JSON.stringify([catalog?.source, catalog?.accountRef, catalog?.ids, catalog?.imageIds, catalog?.metadata, c.modelParamsJson, c.enabledModelsJson, c.verifiedModelsJson])
+    if (fingerprint === announcedModels) return
+    try {
+      if (typeof registration.replace === 'function') registration.replace([PROVIDER_ID])
+      announcedModels = fingerprint
+    } catch (error: unknown) {
+      ctx.logger.warn(`llm-opendesign-go: model directory notification failed (${String(error)})`)
+    }
+  }
 
   /**
    * The attachment store, resolved through its own injection scope.
@@ -682,7 +722,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   ctx.inject(['tools'], (toolCtx) => {
     if (toolCtx.get('tools') === undefined) return
     toolCtx.effect(() => registerImageTool(toolCtx, {
-      config: current,
+      config: configForRoute,
       resolveApiKey,
       attachments: () => attachments,
     }), 'dsh-opendesign-go: image tool')
@@ -690,7 +730,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   })
 
   const adapter = new OpenDesignAdapter({
-    config: current,
+    config: configForRoute,
     resolveApiKey,
     imageDataUrl,
     attachments: () => attachments,
@@ -737,7 +777,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
         credentialResolved: configured,
         triedRef,
         ...(lastError === undefined ? {} : { lastError }),
-        modelCount: listSeedModels(PROVIDER_ID).length,
+        modelCount: catalogForConfig(configForRoute())?.ids.length ?? 0,
         attachmentsMounted: attachments !== undefined,
         asOf: new Date().toISOString(),
       }
@@ -758,7 +798,6 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     const enabled = current().enabled
     if (configured && enabled && registration === undefined) {
       try {
-        void publishCatalog(triedRef.length > 0 ? triedRef : current().apiKeyEnv)
         registration = ctx.llm.registerAdapter([PROVIDER_ID], adapter)
         ctx.logger.info(`llm-opendesign-go: route "${PROVIDER_ID}" registered as ${DISPLAY_NAME}`)
         publishDiagnostics(configured, triedRef)
@@ -771,6 +810,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     if ((!configured || !enabled) && registration !== undefined) {
       registration()
       registration = undefined
+      announcedModels = ''
       if (!enabled) ctx.logger.info('llm-opendesign-go: disabled by configuration; the route is withdrawn')
       publishDiagnostics(configured, triedRef)
       return
@@ -782,32 +822,80 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     resolve: (ref: string) => Promise<string | undefined> = resolveApiKey,
   ): void => {
     const check = ++routeCheck
+    catalogRetry.dispose()
     // The route's presence follows the selected account: with auto-switch on,
     // any configured account could serve a request, so any of them counts.
     const config = current()
-    const refs = config.autoSwitch
+    const requestedScope = catalogScope(config)
+    const refs = config.autoSwitch && !strictEntitlements(config)
       ? accountsOf(config).map((account) => account.apiKeyEnv)
       : [config.apiKeyEnv]
     const anyRef = refs[0] ?? config.apiKeyEnv
-    void resolve(anyRef)
-      .then((key) => {
-        if (check !== routeCheck) return
-        applyRoute(key !== undefined, anyRef)
-      })
+    void (async () => {
+      for (const ref of refs) {
+        let key: string | undefined
+        try { key = await resolve(ref) } catch (error) {
+          if (!(error instanceof LlmError) || error.code !== 'INVALID_CREDENTIAL') throw error
+        }
+        if (check !== routeCheck || requestedScope !== catalogScope(current())) return
+        if (key === undefined) continue
+        if (lastCatalog?.ref !== ref || lastCatalog.scope !== catalogScope(current()) || lastCatalog.key !== key) liveCatalog = undefined
+        applyRoute(true, ref)
+        announceModelChanges()
+        // Discovery is useful even if registration failed: show the real
+        // directory and the separate registration error instead of an empty UI.
+        if (current().enabled) {
+          await publishCatalog(ref, key, check)
+          if (check === routeCheck && requestedScope === catalogScope(current())) publishDiagnostics(true, ref)
+        }
+        return
+      }
+      if (check === routeCheck && requestedScope === catalogScope(current())) {
+        liveCatalog = undefined
+        lastCatalog = undefined
+        const scope = catalogScope(current())
+        const json = JSON.stringify({ scope, accountRef: anyRef, source: 'fallback', ids: [], imageIds: [], error: '当前账号无可用凭据' })
+        const write = fieldWriterOf(ctx)
+        if (write !== undefined) void catalogRetry.publish(() => ({ fingerprint: json, json }), value => check === routeCheck && scope === catalogScope(current()) ? write('catalogJson', value) : Promise.resolve(false))
+        applyRoute(false, anyRef)
+      }
+    })()
       .catch((error: unknown) => {
-        if (check !== routeCheck) return
+        if (check !== routeCheck || requestedScope !== catalogScope(current())) return
         if (error instanceof LlmError && error.code === 'INVALID_CREDENTIAL') {
           ctx.logger.error(`llm-opendesign-go: ${error.message}`)
           applyRoute(false, anyRef)
           return
         }
-        ctx.logger.error(`llm-opendesign-go: credential resolution failed; keeping the previous route state (${String(error)})`)
+        ctx.logger.error('llm-opendesign-go: credential resolution failed')
+        publishDiagnostics(false, anyRef, '凭据解析异常，请检查宿主日志')
       })
   }
 
-  ctx.effect(() => () => {
-    registration?.()
-    registration = undefined
+  // A registered route still needs a fresh catalog when account or gateway
+  // settings change. Poll the existing in-memory config, not the network.
+  const routeKey = (): string => {
+    const c = current()
+    return JSON.stringify([c.enabled, catalogScope(c), c.refreshNonce, strictEntitlements(c)])
+  }
+  ctx.effect(() => {
+    let previous = routeKey()
+    let refreshedAt = Date.now()
+    const timer = setInterval(() => {
+      announceModelChanges()
+      const next = routeKey()
+      const now = Date.now()
+      if (next === previous && (!current().enabled || now - refreshedAt < 300_000)) return
+      previous = next
+      refreshedAt = now
+      syncRoute()
+    }, FAST_WATCH_MS)
+    return () => {
+      clearInterval(timer)
+      routeCheck += 1
+      registration?.()
+      registration = undefined
+    }
   })
 
   ctx.inject(['credentials'], (credentialsCtx) => {
@@ -821,11 +909,20 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       if (hit === undefined || hit.length === 0) return undefined
       return assertUsableApiKey(hit, name, ref)
     }
+    injectedResolver = resolveVia
     credentialsCtx.on('credentials/reference-updated', (ref) => {
-      if (ref === current().apiKeyEnv) syncRoute(resolveVia)
+      const c = current()
+      if (ref === c.apiKeyEnv || (c.autoSwitch && accountsOf(c).some((a) => a.apiKeyEnv === ref))) {
+        liveCatalog = undefined
+        lastCatalog = undefined
+        syncRoute()
+      }
     })
-    syncRoute(resolveVia)
+    syncRoute()
   })
+  // An environment-backed key can be available before the credentials service
+  // mounts. Start immediately; a later injection supersedes this generation.
+  if (injectedResolver === undefined) syncRoute()
 }
 
 /** Re-exported so composition patches can list the seed without importing internals. */

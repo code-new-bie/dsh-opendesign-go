@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
-import { fieldWriterOf } from '../src/host-settings.ts'
+import { fieldWriterOf, installHostSettings } from '../src/host-settings.ts'
 import { PROFILE_ENTRY_ID } from '../src/config-contract.ts'
 
 /**
@@ -193,4 +193,22 @@ describe('fieldWriterOf', () => {
     const write = fieldWriterOf(host.ctx)!
     await expect(write('usageJson', '{"a":1}')).resolves.toBe(false)
   })
+})
+
+it('writes catalog through the injected settings service when outer get cannot see it', async () => {
+  const host = fakeHost()
+  const settings = host.ctx.get('settings')
+  let dispose: (() => void) | undefined
+  const outer = {
+    get: () => undefined,
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    inject: (_names: string[], callback: (ctx: unknown) => void) => callback({
+      settings,
+      effect: (callback: () => () => void) => { dispose = callback() },
+    }),
+  } as unknown as Context
+  installHostSettings(outer)
+  await expect(fieldWriterOf(outer)!('catalogJson', '{"ids":["model-a"]}')).resolves.toBe(true)
+  expect(host.updates[0]?.patch).toEqual({ catalogJson: '{"ids":["model-a"]}' })
+  dispose?.()
 })
