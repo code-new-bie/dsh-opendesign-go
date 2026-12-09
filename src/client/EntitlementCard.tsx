@@ -57,7 +57,7 @@ export function EntitlementCard({ form, config, editable }: {
     return <Card title="真实套餐权益" description="由当前浏览器授权账号的账单预检逐模型核实；仅允许套餐覆盖模型。" actions={<Button disabled={!editable || busy} onClick={() => { void form.set('refreshNonce',String(Date.now())) }}>刷新权益</Button>}>
       <Hint>订阅档位：{coverageFresh(coverage) ? coverage.tier ?? '未确认' : '未确认'} · 套餐覆盖 {included} · 非覆盖 {excluded} · 未核实 {ids.length-included-excluded}</Hint>
       <Hint>{coverageFresh(coverage) ? '核验时间：' + coverage.checkedAt : '尚未核验或核验已过期；未确认模型不会发送请求。'}</Hint>
-      <Hint>套餐覆盖不保证余额充足。官方名单只用于手动 Key 账号的参考筛选。</Hint>
+      <Hint>套餐覆盖不保证余额充足或无额外扣费；实际资金来源由服务端决定。官方名单只用于手动 Key 账号的参考筛选。</Hint>
     </Card>
   }
   return (
