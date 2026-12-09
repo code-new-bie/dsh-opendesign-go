@@ -14,6 +14,7 @@
 import { useState } from 'react'
 import type { ReactElement } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
+import { BROWSER_LOGIN_REF } from '../browser-account.ts'
 import { MAX_ACCOUNTS, accountsOf } from '../accounts.ts'
 import type { OpenDesignAccount } from '../config-contract.ts'
 import type { OpenDesignConfig } from '../config-contract.ts'
@@ -167,7 +168,7 @@ export function AccountsCard({ form, config, editable, execute, channelState }: 
             <div className={styles.accountTop}>
               <div className={styles.accountMain}>
                 <div className={styles.accountText}>
-                  <span className={styles.accountName}>{account.name || account.apiKeyEnv}</span>
+                  <span className={styles.accountName}>{account.apiKeyEnv === BROWSER_LOGIN_REF ? '浏览器授权账号' : account.name || account.apiKeyEnv}</span>
                   <span className={styles.accountEnv}>{account.apiKeyEnv}</span>
                 </div>
                 {index === 0 && <Badge tone="ok">当前</Badge>}
@@ -178,7 +179,7 @@ export function AccountsCard({ form, config, editable, execute, channelState }: 
                     设为当前
                   </Button>
                 )}
-                <Button
+                {account.apiKeyEnv !== BROWSER_LOGIN_REF && <><Button
                   disabled={!editable || busy}
                   onClick={() => {
                     setReplacing(replacing === account.apiKeyEnv ? undefined : account.apiKeyEnv)
@@ -190,7 +191,7 @@ export function AccountsCard({ form, config, editable, execute, channelState }: 
                 </Button>
                 <Button variant="danger" disabled={!editable || busy} onClick={() => { remove(account.apiKeyEnv) }}>
                   移除
-                </Button>
+                </Button></>}
               </div>
             </div>
             {replacing === account.apiKeyEnv && (
