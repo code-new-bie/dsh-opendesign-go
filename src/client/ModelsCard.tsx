@@ -30,6 +30,7 @@ import {
   parseModelParams,
 } from '../model-params.ts'
 import { usableInputTokens } from '../output-budget.ts'
+import { subscriptionModelOf } from '../subscription-models.ts'
 import { Button, Card, Field, Input, Switch, cx } from './ui/primitives.tsx'
 import styles from './ModelsCard.module.css'
 
@@ -191,6 +192,7 @@ export function ModelsCard({ form, config, editable }: {
           const max = resolved.maxTokens
           const isEditing = editing === model.id
           const on = isModelEnabled(model.id, enabled)
+          const billing = subscriptionModelOf(model.id)
           return (
             <div key={model.id} className={cx(styles.model, !on && styles.modelOff)}>
               <div className={styles.modelTop}>
@@ -199,6 +201,7 @@ export function ModelsCard({ form, config, editable }: {
                   <div className={styles.modelText}>
                     <span className={styles.modelName}>{model.name}</span>
                     <span className={styles.modelId}>{model.id}</span>
+                    <span className={styles.modelId}>{billing.kind === 'coding' ? `Coding Plan 常规倍率 ${billing.multiplier}×（参考）` : '计费归属待核验'}</span>
                   </div>
                 </div>
                 {/* A generation model has no context window, no max_tokens and
