@@ -16,7 +16,7 @@
 import { useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { catalogRowsOf, parseCatalog } from '../catalog.ts'
+import { catalogForConfig, catalogRowsOf } from '../catalog.ts'
 import type { OpenDesignConfig } from '../config-contract.ts'
 import {
   GENERIC_DEFAULTS,
@@ -54,11 +54,14 @@ export function ModelsCard({ form, config, editable }: {
     () => parseModelParams(config?.modelParamsJson),
     [config?.modelParamsJson],
   )
-  // The catalog is what the gateway granted this account, so a Plus or Pro
-  // subscriber sees their tier's models. An unwritten snapshot falls back to the
-  // bundled Go list, which is also what a first start shows before the read lands.
-  const catalog = useMemo(() => parseCatalog(config?.catalogJson), [config?.catalogJson])
-  const rows = useMemo(() => catalogRowsOf(catalog), [catalog])
+  // Hide unscoped or foreign cached lists rather than displaying seed models.
+  const catalog = catalogForConfig(config)
+  const rows = catalog === undefined ? [] : catalogRowsOf(catalog)
+  const refresh = (): void => {
+    void form.mutate([{ op: 'set', path: ['refreshNonce'], value: String(Date.now()) }])
+      .then(accepted => { if (accepted === false) setError('宿主拒绝了刷新请求') })
+      .catch((reason: unknown) => setError(String(reason)))
+  }
   const stored = useMemo(() => parseEnabledModels(config?.enabledModelsJson), [config?.enabledModelsJson])
   // Overlay shown while a write is in flight.
   //
@@ -156,10 +159,12 @@ export function ModelsCard({ form, config, editable }: {
 
   return (
     <Card
-      title="可用模型"
-      actions={<span className={styles.cap}>{rows.length} 个</span>}
+      title="网关模型目录"
+      actions={<><span className={styles.cap}>{rows.length} 个</span><Button disabled={!editable} onClick={refresh}>刷新模型</Button></>}
       description={(
         <>
+          <span>{catalog === undefined ? '尚未获取当前账号的模型目录，请点击刷新。' : catalog.error ?? (rows.length === 0 ? '网关未返回受支持的模型。' : `网关目录 · ${catalog.accountRef ?? ''} · ${catalog.asOf ?? ''}`)}</span>
+          <span>目录仅代表网关返回结果，不保证剩余额度或实际调用成功。</span>
           <span>
             关闭后该模型不再出现在会话的模型选择器里，但仍可用 API 直接调用。参数默认值取自各厂商公布的模型规格，留空即沿用。
           </span>
