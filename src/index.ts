@@ -37,7 +37,7 @@ import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { join } from 'node:path'
 import { parseRecoveredProviders, scanSessions } from './session-usage.ts'
 import { nextRetries, readDue } from './quota-cadence.ts'
-import { fetchLatestRelease, fetchLatestTag, snapshotOf } from './update-check.ts'
+import { fetchForkRelease, forkSnapshotOf } from './update-check.ts'
 import { imageResolverOf } from './image-bytes.ts'
 import type { AttachmentsSeam } from './image-bytes.ts'
 import { homedir } from 'node:os'
@@ -439,17 +439,17 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   /** Read both versions, record the snapshot, and report whether both answered. */
   const checkVersions = async (): Promise<boolean> => {
     const started = Date.now()
-    const [release, tag] = await Promise.all([fetchLatestRelease(), fetchLatestTag()])
+    const tag = await fetchForkRelease()
     // Logged every time. The fetch helpers swallow failures on purpose — a miss
     // says nothing about whether inference works — but a swallowed failure in
     // the only source of this number leaves the page saying "unknown" with no way
     // to tell a deadline from an HTTP status.
     ctx.logger.info(
-      `llm-opendesign-go: version check npm=${release?.version ?? 'miss'} github=${tag ?? 'miss'} (${Date.now() - started}ms)`,
+      `llm-opendesign-go: fork release check github=${tag ?? 'miss'} (${Date.now() - started}ms)`,
     )
     const write = fieldWriterOf(ctx)
     if (write !== undefined) {
-      const json = snapshotOf(release, tag)
+      const json = forkSnapshotOf(tag)
       // This runs at most twice per start, so a refused write would leave the
       // page with no snapshot at all until the next restart — the one case where
       // a retry is worth more than the lock it costs.
@@ -458,7 +458,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
         (value) => write('updateJson', value),
       )
     }
-    return release !== undefined && tag !== undefined
+    return tag !== undefined
   }
 
   void (async () => {
