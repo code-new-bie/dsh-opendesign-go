@@ -19,7 +19,7 @@ import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { catalogForConfig, catalogRowsOf } from '../catalog.ts'
 import type { OpenDesignConfig } from '../config-contract.ts'
 import {
-  GENERIC_DEFAULTS,
+  paramsOf,
   MAX_CONTEXT_WINDOW,
   MAX_MAX_TOKENS,
   MIN_CONTEXT_WINDOW,
@@ -177,17 +177,18 @@ export function ModelsCard({ form, config, editable }: {
     >
       <div className={styles.list}>
         {rows.map((model) => {
-          const base = MODEL_DEFAULTS[model.id]
+          const base = Object.hasOwn(MODEL_DEFAULTS, model.id) ? MODEL_DEFAULTS[model.id] : undefined
           // A model the gateway grants but this build has no documentation for:
           // its numbers below are estimates, and the row says so.
           const undocumented = base === undefined
           // Shown numbers follow the same fallback the request path uses, so the
           // page cannot claim "unknown" for a model that is actually callable
           // with the generic defaults.
-          const effective = base ?? GENERIC_DEFAULTS
+          const effective = paramsOf(model.id, undefined, model.metadata)
           const override = overrides[model.id]
-          const context = override?.contextWindow ?? effective.contextWindow
-          const max = override?.maxTokens ?? effective.maxTokens
+          const resolved = paramsOf(model.id, overrides, model.metadata)
+          const context = resolved.contextWindow
+          const max = resolved.maxTokens
           const isEditing = editing === model.id
           const on = isModelEnabled(model.id, enabled)
           return (
@@ -210,7 +211,7 @@ export function ModelsCard({ form, config, editable }: {
                       {context !== undefined && max !== undefined ? `（可用输入 ${tokens(usableInputTokens(context, max))}）` : ''}
                       {' · '}输出 {max === undefined ? '未知' : tokens(max)}
                       {override !== undefined && <span className={styles.edited}>（已改）</span>}
-                      {undocumented && <span className={styles.generic}>参数未收录</span>}
+                      {undocumented && <span className={styles.generic}>{model.metadata ? '网关声明／待核验' : '参数未收录'}</span>}
                     </span>
                     <Button
                       disabled={!editable}
@@ -238,8 +239,8 @@ export function ModelsCard({ form, config, editable }: {
 
               {model.imageGeneration !== true && undocumented && (
                 <p className={styles.hint}>
-                  插件未收录该模型的官方规格，上面是通用默认值（上下文 1M、输出 128K、全部思考档位）。
-                  请按厂商文档核对后点「改参数」修改；改过的值不再显示此提示。
+                  插件未收录该模型的已验证规格。{model.metadata ? '优先采用网关声明，缺失字段使用通用默认值。' : '上面是通用默认值（上下文 1M、输出 128K、全部思考档位）。'}
+                  请按厂商文档核对后点「改参数」修改。
                 </p>
               )}
               {model.imageGeneration !== true && isEditing && (
