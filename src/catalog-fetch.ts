@@ -75,12 +75,16 @@ function entriesOf(body: unknown): GatewayModelEntry[] | undefined {
 
   const entries: GatewayModelEntry[] = []
   const seen = new Set<string>()
+  let validRows = 0
   for (const row of rows) {
     if (row === null || typeof row !== 'object') continue
     const record = row as Record<string, unknown>
     const id = record.id
     if (typeof id !== 'string' || id.length === 0) continue
-    if (seen.has(id)) continue
+    validRows += 1
+    // An explicitly disabled row is directory metadata, not a callable route.
+    // enabled=true alone is NOT proof of Coding Plan entitlement.
+    if (record.enabled === false || seen.has(id)) continue
     seen.add(id)
     const outputModalities = outputModalitiesOf(record)
     const objectOf = (v: unknown): Record<string, unknown> =>
@@ -89,7 +93,11 @@ function entriesOf(body: unknown): GatewayModelEntry[] | undefined {
     const architecture = objectOf(record.architecture)
     const metadata = sanitizeGatewayMetadata({
       name: record.name ?? record.display_name,
-      contextWindow: record.context_length ?? record.context_window ?? meta.context_window ?? meta.context_length,
+      contextWindow: record.context_length ?? record.context_window ?? meta.context_limit ?? meta.context_window ?? meta.context_length,
+      contextBudget: meta.context_budget,
+      cost: meta.cost,
+      capability: meta.capability,
+      isDefault: record.default,
       maxTokens: record.max_output_tokens ?? meta.max_output_tokens ?? meta.output_budget,
       inputModalities: record.input_modalities ?? architecture.input_modalities ?? meta.input_modalities,
       reasoningEfforts: record.reasoning_efforts ?? meta.reasoning_efforts,
@@ -98,7 +106,7 @@ function entriesOf(body: unknown): GatewayModelEntry[] | undefined {
   }
   // An empty list is a real answer — an account with no entitlement — and is
   // returned as such so the caller can tell it from a failed read.
-  return rows.length > 0 && entries.length === 0 ? undefined : entries
+  return rows.length > 0 && validRows === 0 ? undefined : entries
 }
 
 /**
