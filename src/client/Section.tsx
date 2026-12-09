@@ -25,7 +25,7 @@ import { catalogForConfig } from '../catalog.ts'
 import { QuotaCard } from './QuotaCard.tsx'
 import { BillingCard } from './BillingCard.tsx'
 import { parseBaseline, parsePlanOverrides, planOf } from '../plans.ts'
-import { parseVersionLine, versionStateOf } from '../update-check.ts'
+import { parseForkVersionLine, forkVersionStateOf, FORK_RELEASES_URL } from '../update-check.ts'
 import { relativeTime } from './usage-format.ts'
 import { explainRouteProblem, modelCountOf } from './route-explanation.ts'
 import { UsageCard } from './UsageCard.tsx'
@@ -96,8 +96,8 @@ export function OpenDesignSection({
   // Version snapshot written by the startup check. An empty field means the
   // check has not run or its write was refused, and that reads as "unknown" —
   // never as "up to date". Telling those apart is the point of this line.
-  const versionLine = useMemo(() => parseVersionLine(value?.updateJson), [value?.updateJson])
-  const versionState = versionStateOf(versionLine)
+  const versionLine = useMemo(() => parseForkVersionLine(value?.updateJson), [value?.updateJson])
+  const versionState = forkVersionStateOf(versionLine)
   const checkedAt = versionLine.checkedAt === undefined ? undefined : Date.parse(versionLine.checkedAt)
   const checkedAgo = relativeTime(versionLine.checkedAt)
   // The check runs on every start, so a snapshot older than a day means the
@@ -208,35 +208,6 @@ export function OpenDesignSection({
     window.location.reload()
   }
 
-  /** Which update route is running, so its button can show it and the other waits. */
-  const [updating, setUpdating] = useState<'npm' | 'github' | undefined>(undefined)
-  /** The last outcome, which replaces the buttons until the page is reloaded. */
-  const [outcome, setOutcome] = useState<UpdateOutcome | undefined>(undefined)
-
-  /**
-   * Run one update route and keep its answer.
-   *
-   * Nothing here reloads automatically: a landed update needs the Host to
-   * restart before it is live, and a reload in the middle of that would read as
-   * "nothing happened". The outcome stays on screen instead.
-   * @param kind - which route to run.
-   * @param run - that route's executor.
-   * @param version - the version to install.
-   */
-  const runUpdate = (kind: 'npm' | 'github', run: RunUpdate, version: string): void => {
-    setUpdating(kind)
-    setOutcome(undefined)
-    void run(version).then((answer) => {
-      setUpdating(undefined)
-      setOutcome(answer)
-    }).catch((error: unknown) => {
-      // The executors already turn failures into messages; reaching here means a
-      // programming error, which still must not leave the button spinning.
-      setUpdating(undefined)
-      setOutcome({ ok: false, message: String(error) })
-    })
-  }
-
   return (
     <div className={cx(tokens.scope, styles.page)}>
       <header className={styles.header}>
@@ -253,36 +224,14 @@ export function OpenDesignSection({
         <span className={styles.footerSep}>·</span>
         <span>GitHub {versionLine.github === undefined ? '未知' : `v${versionLine.github}`}</span>
         <span className={styles.footerSep}>·</span>
-        <span>npm {versionLine.npm ?? '未知'}</span>
+        <span>Fork 独立更新 · npm 已禁用</span>
         <span className={styles.footerSep}>·</span>
         <span className={styles.versionState}>
           {versionState === 'outdated'
             ? '有新版本'
             : versionState === 'current' ? '已是最新' : '无法检查更新'}
         </span>
-        {versionState === 'outdated' && (
-          <span className={styles.versionActions}>
-            {versionLine.aheadOf.includes('npm') && (
-              <Button
-                variant="primary"
-                disabled={updating !== undefined}
-                onClick={() => { runUpdate('npm', updateFromNpm, versionLine.npm ?? versionLine.current) }}
-              >
-                {updating === 'npm' ? '更新中…' : '一键更新'}
-              </Button>
-            )}
-            {versionLine.aheadOf.includes('github') && (
-              <Button
-                variant={versionLine.aheadOf.includes('npm') ? 'ghost' : 'primary'}
-                disabled={updating !== undefined}
-                onClick={() => { runUpdate('github', installFromGithub, versionLine.github ?? versionLine.current) }}
-              >
-                {updating === 'github' ? '安装中…' : '从 GitHub 装'}
-              </Button>
-            )}
-          </span>
-        )}
-        {outcome !== undefined && <span className={styles.versionFoot}>{outcome.message}</span>}
+        <a className={styles.link} href={FORK_RELEASES_URL} target="_blank" rel="noreferrer noopener">查看 Fork 发布</a>
         {versionLine.stale && versionLine.writtenBy !== undefined && (
           <span className={styles.versionFoot}>
             快照由 {versionLine.writtenBy} 写入，远端数字暂不可用
@@ -459,15 +408,15 @@ export function OpenDesignSection({
       </Card>
 
       <div className={styles.footer}>
-        <a className={styles.link} href="https://github.com/EliteOtaku/dsh-opendesign-go" target="_blank" rel="noreferrer noopener">
+        <a className={styles.link} href="https://github.com/code-new-bie/dsh-opendesign-go" target="_blank" rel="noreferrer noopener">
           GitHub 仓库 · 欢迎 Star ★
         </a>
         <span className={styles.footerSep}>|</span>
-        <a className={styles.link} href="https://github.com/EliteOtaku/dsh-opendesign-go#readme" target="_blank" rel="noreferrer noopener">
+        <a className={styles.link} href="https://github.com/code-new-bie/dsh-opendesign-go#readme" target="_blank" rel="noreferrer noopener">
           文档
         </a>
         <span className={styles.footerSep}>|</span>
-        <a className={styles.link} href="https://github.com/EliteOtaku/dsh-opendesign-go/issues" target="_blank" rel="noreferrer noopener">
+        <a className={styles.link} href="https://github.com/code-new-bie/dsh-opendesign-go/issues" target="_blank" rel="noreferrer noopener">
           反馈问题
         </a>
       </div>
