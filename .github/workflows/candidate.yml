@@ -7,6 +7,13 @@ on:
   pull_request:
     branches:
       - main
+  workflow_dispatch:
+    inputs:
+      draft_release:
+        description: Create an unpublished GitHub prerelease draft after all checks
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: candidate-${{ github.ref }}
@@ -17,7 +24,11 @@ permissions:
 
 jobs:
   candidate:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -31,10 +42,47 @@ jobs:
       - run: npm run typecheck
       - run: npm run compile
       - run: npm run test:ci
-      - run: mkdir -p candidate-dist && npm pack --pack-destination candidate-dist
-      - uses: actions/upload-artifact@v4
+      - if: runner.os == 'Linux'
+        run: |
+          mkdir -p candidate-dist
+          npm pack --pack-destination candidate-dist
+          cd candidate-dist
+          sha256sum *.tgz > SHA256SUMS
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
         with:
           name: dsh-opendesign-go-candidate
-          path: candidate-dist/*.tgz
+          path: candidate-dist/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
+
+  draft-release:
+    needs: candidate
+    if: github.event_name == 'workflow_dispatch' && inputs.draft_release && github.repository == 'code-new-bie/dsh-opendesign-go' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dsh-opendesign-go-candidate
+          path: candidate-dist
+      - name: Verify archive and create unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: candidate-dist
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS
+          shopt -s nullglob
+          archives=(dsh-opendesign-go-*.tgz)
+          [[ ${#archives[@]} -eq 1 ]]
+          archive="${archives[0]}"
+          version="${archive#dsh-opendesign-go-}"
+          version="${version%.tgz}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh release create "v$version" "$archive" SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --draft --prerelease --title "OpenDesign Go v$version candidate" \
+            --notes "Automated candidate: Linux and Windows CI passed. Real subscription and desktop acceptance must be reviewed before publishing."
