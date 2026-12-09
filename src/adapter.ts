@@ -39,6 +39,7 @@ import type {
   TokenUsage,
 } from '@deepseek-ai/dsh-llm'
 import { catalogRowsOf, isImageModel, parseCatalog } from './catalog.ts'
+import { permitsModel, strictEntitlements } from './entitlement.ts'
 import { DEFAULT_REASONING_EFFORT, REASONING_EFFORTS, paramsOf } from './model-params.ts'
 import type { GatewayModelMetadata, ModelParamOverride, ModelParams } from './model-params.ts'
 import { estimatePromptTokens, fitMaxTokens, reservedOutputTokens, usableInputTokens } from './output-budget.ts'
@@ -252,7 +253,7 @@ export class OpenDesignAdapter extends LlmAdapter {
     // still lists them (it reads the catalog, not this snapshot), so the part of
     // the subscription they account for stays visible.
     return visible
-      .filter((row) => row.imageGeneration !== true)
+      .filter((row) => row.imageGeneration !== true && permitsModel(config, row.id))
       .map((row) => projectRow(provider, row, config.modelParams))
   }
 
@@ -436,7 +437,10 @@ export class OpenDesignAdapter extends LlmAdapter {
     // every attempt shares: the selected account first, then the rest of the
     // list in order when auto-switch is on. Nothing re-reads the list mid-call,
     // so a settings edit cannot change the roster between attempts.
-    const candidates = config.autoSwitch ? accountsOf(config).map((account) => account.apiKeyEnv) : [config.apiKeyEnv]
+    if (!permitsModel(config, options.model)) {
+      throw new LlmError(`OpenDesign: ${options.model} 未通过当前工作空间的确认名单与实时目录校验`, GATEWAY_CODES.invalidRequest)
+    }
+    const candidates = config.autoSwitch && !strictEntitlements(config) ? accountsOf(config).map((account) => account.apiKeyEnv) : [config.apiKeyEnv]
     // A model the catalog marked as image-generating answers with a picture and
     // no text, so it cannot be the route of a conversation turn. It is served by
     // the generation tool instead (see `image-tool.ts`), and this branch says so
