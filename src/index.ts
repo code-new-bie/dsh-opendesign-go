@@ -25,6 +25,7 @@ import { DISPLAY_NAME, PROVIDER_ID, SETTINGS_NAMESPACE } from './config-contract
 import type { OpenDesignConfig } from './config-contract.ts'
 import { catalogScope, catalogForConfig, isImageModel, isSupportedOutput, listSeedModels } from './catalog.ts'
 import { readGatewayModels } from './catalog-fetch.ts'
+import type { GatewayModelMetadata } from './model-params.ts'
 import { accountsOf, assertAccounts } from './accounts.ts'
 import { LedgerStore } from './ledger-store.ts'
 import { costOf, summarize } from './usage-ledger.ts'
@@ -374,7 +375,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
    * @param key - resolved key from the same credential scope as route registration.
    * @param check - generation of the route check that owns this read.
    */
-  let lastCatalog: { ref: string, scope: string, key: string, asOf: string, ids: string[], imageIds: string[] } | undefined
+  let lastCatalog: { ref: string, scope: string, key: string, asOf: string, ids: string[], imageIds: string[], metadata: Record<string, GatewayModelMetadata> } | undefined
   let liveCatalog: { scope: string, json: string } | undefined
   const configForRoute = (): OpenDesignConfig => {
     const c = current()
@@ -396,9 +397,10 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     const previous = !result.ok && result.reason !== 'auth' && lastCatalog?.ref === ref && lastCatalog.scope === scope && lastCatalog.key === key
       ? lastCatalog : undefined
     const split = entries === undefined
-      ? { ids: previous?.ids ?? [], imageIds: previous?.imageIds ?? [] }
+      ? { ids: previous?.ids ?? [], imageIds: previous?.imageIds ?? [], metadata: previous?.metadata ?? {} }
       : {
         ids: entries.map((entry) => entry.id),
+        metadata: Object.fromEntries(entries.flatMap(entry => entry.metadata === undefined ? [] : [[entry.id, entry.metadata] as const])),
         imageIds: entries
           .filter((entry) => isImageModel(entry.id, entry.outputModalities))
           .map((entry) => entry.id),
