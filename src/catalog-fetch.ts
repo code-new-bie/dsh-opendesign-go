@@ -1,12 +1,8 @@
 /**
  * Read the model catalog the gateway grants this account.
  *
- * `GET {baseURL}/models` answers per entitlement: a Go key returns the fourteen
- * Design Plan models, and a Plus or Pro key returns those plus the models that
- * tier pays for. That makes it the only source that cannot disagree with what
- * the account may actually call — a hard-coded table either omits a tier's
- * models or advertises models the account cannot use, and the second failure is
- * a 403 the user sees as "the plugin is broken".
+ * GET /models describes the gateway directory visible to the supplied key.
+ * Visibility is not proof of remaining credits or a successful inference call.
  *
  * The shape is the gateway's own, so several plausible envelopes are accepted.
  * An unrecognised or malformed nonempty list is not an entitlement result.
@@ -101,21 +97,34 @@ function entriesOf(body: unknown): GatewayModelEntry[] | undefined {
  * @param timeoutMs - request deadline.
  * @returns the entries, or undefined when the catalog could not be read.
  */
-export async function fetchGatewayModels(
+export type GatewayCatalogResult =
+  | { readonly ok: true; readonly entries: GatewayModelEntry[] }
+  | { readonly ok: false; readonly reason: 'auth' | 'http' | 'invalid' | 'network'; readonly status?: number }
+
+export async function readGatewayModels(
   baseURL: string,
   apiKey: string,
   fetchImpl: typeof fetch = fetch,
   timeoutMs = MODELS_TIMEOUT_MS,
-): Promise<GatewayModelEntry[] | undefined> {
+): Promise<GatewayCatalogResult> {
   const base = baseURL.replace(/\/+$/u, '')
   try {
     const response = await fetchImpl(`${base}/models`, {
       headers: { accept: 'application/json', authorization: `Bearer ${apiKey}` },
       signal: AbortSignal.timeout(timeoutMs),
     })
-    if (!response.ok) return undefined
-    return entriesOf(await response.json())
+    if (!response.ok) return { ok: false, reason: response.status === 401 || response.status === 403 ? 'auth' : 'http', status: response.status }
+    let body: unknown
+    try { body = await response.json() } catch { return { ok: false, reason: 'invalid' } }
+    const entries = entriesOf(body)
+    return entries === undefined ? { ok: false, reason: 'invalid' } : { ok: true, entries }
   } catch {
-    return undefined
+    return { ok: false, reason: 'network' }
   }
+}
+
+/** Compatibility wrapper for callers that only need the model list. */
+export async function fetchGatewayModels(baseURL: string, apiKey: string, fetchImpl: typeof fetch = fetch, timeoutMs = MODELS_TIMEOUT_MS): Promise<GatewayModelEntry[] | undefined> {
+  const result = await readGatewayModels(baseURL, apiKey, fetchImpl, timeoutMs)
+  return result.ok ? result.entries : undefined
 }
