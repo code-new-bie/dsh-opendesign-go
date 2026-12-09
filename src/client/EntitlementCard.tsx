@@ -4,7 +4,7 @@ import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { OpenDesignConfig } from '../config-contract.ts'
 import { catalogForConfig } from '../catalog.ts'
 import { confirmedModels, entitlementScope, makeConfirmation, parseConfirmedIds, permitsModel, strictEntitlements } from '../entitlement.ts'
-import { Button, Card, Hint } from './ui/primitives.tsx'
+import { Button, Card, Hint, Input } from './ui/primitives.tsx'
 
 /** Edit only the non-secret, operator-confirmed list. No model probe or paid request. */
 export function EntitlementCard({ form, config, editable }: {
@@ -21,6 +21,7 @@ export function EntitlementCard({ form, config, editable }: {
   const textareaId = useId()
   const [draftScope, setDraftScope] = useState<string | undefined>(undefined)
   const [draft, setDraft] = useState('')
+  const [workspaceDraft, setWorkspaceDraft] = useState('')
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
@@ -55,7 +56,20 @@ export function EntitlementCard({ form, config, editable }: {
         setNotice('')
       }}>{editing ? '取消' : '填写确认名单'}</Button>}>
       <Hint>{strict ? '严格模式：仅允许确认名单与当前账号成功获取的网关目录交集；不自动切换其他账号。' : '网关目录模式：目录可见不代表套餐内或免费可用。'}</Hint>
-      {scope === undefined && <Hint>需先在账号配置中填写对应的工作空间 ID。</Hint>}
+      {scope === undefined && <>
+        <Hint>需先填写当前 API Key 对应的工作空间 ID（可在 OpenDesign 控制台查到）。</Hint>
+        <Input value={workspaceDraft} onChange={setWorkspaceDraft} placeholder="工作空间 ID" />
+        <Button disabled={!editable || busy || !workspaceDraft.trim()} onClick={() => {
+          if (config === undefined) return
+          const workspace = workspaceDraft.trim()
+          const selected = config.accounts?.find(a => a.apiKeyEnv === config.apiKeyEnv)
+          const ops = selected === undefined
+            ? [{ op: 'set' as const, path: ['workspaceId'], value: workspace }]
+            : [{ op: 'set' as const, path: ['accounts'], value: config.accounts?.map(a => a.apiKeyEnv === config.apiKeyEnv ? { ...a, workspaceId: workspace } : a) ?? [] }]
+          setBusy(true)
+          void form.mutate(ops).then(accepted => setNotice(accepted === false ? '宿主拒绝工作空间修改' : '已保存工作空间 ID')).catch((error: unknown) => setNotice(String(error))).finally(() => setBusy(false))
+        }}>保存工作空间</Button>
+      </>}
       {strict && confirmed === undefined && <Hint>当前账号或工作空间尚未确认，已阻止所有推理调用。请重新确认。</Hint>}
       {strict && confirmed !== undefined && <Hint>已确认 {confirmed.ids.length} 个 · 当前允许 {matched.length} 个 · 确认时间 {confirmed.confirmedAt}</Hint>}
       {missing.length > 0 && <Hint>确认名单中未出现在当前网关目录：{missing.join('、')}</Hint>}
