@@ -249,3 +249,9 @@ it('renders the account, entitlement and model controls inside the native footer
   expect(html).toContain('DeepSeek V4.1 Flash')
   expect(html).toContain('刷新模型')
 })
+
+it('does not present a previous account or switch state as the current route', () => {
+  const html = render({ ...BASE, enabled: true, apiKeyEnv: 'OPENDESIGN_ACCOUNT_2', diagnosticsJson: JSON.stringify({ registered: false, enabled: false, credentialResolved: true, triedRef: 'OPENDESIGN_ACCOUNT_1', modelCount: 0 }) })
+  expect(html).toContain('旧路由诊断与当前开关或账号不一致')
+  expect(html).not.toContain('开关是关的')
+})
