@@ -30,6 +30,9 @@ import { relativeTime } from './usage-format.ts'
 import { explainRouteProblem, modelCountOf } from './route-explanation.ts'
 import { UsageCard } from './UsageCard.tsx'
 import { AccountsCard } from './AccountsCard.tsx'
+import { BrowserLoginCard } from './BrowserLoginCard.tsx'
+import type { BrowserLoginCaller } from '../browser-login-contract.ts'
+import { BROWSER_LOGIN_REF } from '../browser-account.ts'
 import { ModelsCard } from './ModelsCard.tsx'
 import { EntitlementCard } from './EntitlementCard.tsx'
 import type { ChannelState, ExecuteAccountCommand } from './accounts-controller.ts'
@@ -44,6 +47,7 @@ export interface OpenDesignSectionInjected {
   readonly form: ConfigForm<OpenDesignConfig>
   /** Sends account mutations to the host, which owns credential storage. */
   readonly execute: ExecuteAccountCommand
+  readonly browserLogin?: BrowserLoginCaller | undefined
   /** Reads which step the command channel reached, for diagnostics. */
   readonly channelState: ChannelState
   /** Updates this plugin through the npm registry. */
@@ -63,6 +67,7 @@ export function OpenDesignSection({
   form,
   execute,
   channelState,
+  browserLogin,
   updateFromNpm,
   installFromGithub,
   updateState,
@@ -227,7 +232,7 @@ export function OpenDesignSection({
       <div className={styles.dashboardHeader}>
         <div className={styles.dashboardIdentity}>
           <span className={styles.subtitle}>当前账号</span>
-          <strong>{value?.accounts?.find(a => a.apiKeyEnv === value.apiKeyEnv)?.name ?? value?.apiKeyEnv ?? '未配置'}</strong>
+          <strong>{value?.apiKeyEnv === BROWSER_LOGIN_REF ? '浏览器授权账号' : value?.accounts?.find(a => a.apiKeyEnv === value.apiKeyEnv)?.name ?? value?.apiKeyEnv ?? '未配置'}</strong>
         </div>
         <Badge tone={enabled && routeState?.registered ? 'ok' : 'warn'}>{!enabled ? '已停用' : routeState?.registered ? '已连接' : '待验证'}</Badge>
         <Switch checked={enabled} disabled={!editable} label="启用 OpenDesign Go" onChange={toggle} />
@@ -286,6 +291,7 @@ export function OpenDesignSection({
       )}
 
       <div role="tabpanel" id={`${tabId}-panel-connection`} aria-labelledby={`${tabId}-connection`} hidden={tab !== 'connection'} className={styles.tabPanel}>
+      <BrowserLoginCard form={form} config={value} editable={editable} active={tab === 'connection'} call={browserLogin} />
       <AccountsCard form={form} config={value} editable={editable} execute={execute} channelState={channelState} />
       <Card
         title="额度来源"
@@ -297,8 +303,8 @@ export function OpenDesignSection({
           hint="装过并登录过 OpenDesign 桌面端时，勾选即可读到真实额度，无需再填凭据。只用 API Key 就保持关闭。"
         >
           <Switch
-            checked={useVela}
-            disabled={!editable}
+            checked={useVela && value?.apiKeyEnv !== BROWSER_LOGIN_REF}
+            disabled={!editable || value?.apiKeyEnv === BROWSER_LOGIN_REF}
             label="使用本机 OpenDesign 的登录凭证"
             onChange={(next) => { void form.set('useVelaCredential', next) }}
           />
