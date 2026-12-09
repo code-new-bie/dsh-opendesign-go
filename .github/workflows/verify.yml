@@ -26,6 +26,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - run: npm run compile
       - run: npm run test:ci
 
   # The `engines.dsh` range and the peer ranges are a promise; this job turns
