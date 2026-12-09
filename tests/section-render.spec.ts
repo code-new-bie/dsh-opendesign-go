@@ -13,6 +13,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { OpenDesignSection } from '../src/client/Section.tsx'
 import type { OpenDesignConfig } from '../src/config-contract.ts'
+import { catalogScope } from '../src/catalog.ts'
 import { PLUGIN_VERSION } from '../src/config-contract.ts'
 import type { ConfigForm } from '../src/client/form.ts'
 
@@ -117,7 +118,7 @@ describe('settings section', () => {
       '启用 OpenDesign Go',
       '在输入框旁显示额度',
       '账号',
-      '可用模型',
+      '网关模型目录',
       '订阅额度',
       '套餐对账',
       '本地用量',
@@ -128,8 +129,8 @@ describe('settings section', () => {
     }
   })
 
-  it('names the models in the list even when none are enabled', () => {
-    const html = render(BASE)
+  it('names the models from the current account directory', () => {
+    const html = render({ ...BASE, catalogJson: JSON.stringify({ source: 'gateway', ids: ['deepseek-v4.1-flash'], scope: catalogScope(BASE) }) })
     expect(html).toContain('deepseek-v4.1-flash')
     expect(html).toContain('上下文')
     expect(html).toContain('改参数')
@@ -222,6 +223,7 @@ describe('settings section', () => {
     // 14, so the page now trusts its own catalog and says the cache is behind.
     const stale = render({
       ...BASE,
+      catalogJson: JSON.stringify({ source: 'gateway', ids: ['deepseek-v4.1-flash', 'kimi-k2.7-code'], scope: catalogScope(BASE) }),
       diagnosticsJson: JSON.stringify({
         registered: true,
         enabled: true,
@@ -231,7 +233,7 @@ describe('settings section', () => {
         asOf: '2026-10-20T15:40:17.194Z',
       }),
     } as unknown as OpenDesignConfig)
-    expect(stale).toContain('声明模型 14 个')
+    expect(stale).toContain('目录模型 2 个')
     expect(stale).toContain('宿主缓存的是 12 个')
 
     // With no report at all there is nothing stale to mention.
