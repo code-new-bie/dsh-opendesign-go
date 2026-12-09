@@ -16,7 +16,7 @@
 import { useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { catalogForConfig, catalogRowsOf } from '../catalog.ts'
+import { catalogForConfig, catalogRowsOf, parseCatalog } from '../catalog.ts'
 import type { OpenDesignConfig } from '../config-contract.ts'
 import {
   paramsOf,
@@ -59,6 +59,7 @@ export function ModelsCard({ form, config, editable }: {
   // Hide unscoped or foreign cached lists rather than displaying seed models.
   const catalog = catalogForConfig(config)
   const rows = catalog === undefined ? [] : catalogRowsOf(catalog)
+  const mismatched = catalog === undefined && parseCatalog(config?.catalogJson) !== undefined
   const refresh = (): void => {
     void form.mutate([{ op: 'set', path: ['refreshNonce'], value: String(Date.now()) }])
       .then(accepted => { if (accepted === false) setError('宿主拒绝了刷新请求') })
@@ -165,7 +166,7 @@ export function ModelsCard({ form, config, editable }: {
       actions={<><span className={styles.cap}>{rows.length} 个</span><Button disabled={!editable} onClick={refresh}>刷新模型</Button></>}
       description={(
         <>
-          <span>{catalog === undefined ? '尚未获取当前账号的模型目录，请点击刷新。' : catalog.error ?? (rows.length === 0 ? '网关未返回受支持的模型。' : `网关目录 · ${catalog.accountRef ?? ''} · ${catalog.asOf ?? ''}`)}</span>
+          <span>{catalog === undefined ? (mismatched ? '已有模型目录缓存，但与当前账号或工作空间不匹配，请刷新。' : '尚未获取当前账号的模型目录，请点击刷新。') : catalog.error ?? (rows.length === 0 ? '网关未返回受支持的模型。' : `网关目录 · ${catalog.accountRef ?? ''} · ${catalog.asOf ?? ''}`)}</span>
           <span>目录仅代表网关返回结果，不保证剩余额度或实际调用成功。</span>
           <span>
             关闭后该模型不再出现在会话的模型选择器里，但仍可用 API 直接调用。参数默认值取自各厂商公布的模型规格，留空即沿用。
