@@ -422,6 +422,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     )
     const json = JSON.stringify(payload)
     liveCatalog = { scope, json }
+    announceModelChanges()
     if (write !== undefined) void catalogRetry.publish(
       () => ({ fingerprint: json, json }),
       (value) => check === routeCheck && scope === catalogScope(current()) ? write('catalogJson', value) : Promise.resolve(false),
@@ -643,6 +644,23 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
 
   let registration: AdapterRegistrationHandle | undefined
   let routeCheck = 0
+  let announcedModels = ''
+  // The host model directory listens to adapter topology notifications, not the
+  // plugin's private catalog cache. Replace the same route atomically only when
+  // its model-facing facts change; no deregistration gap and no timestamp churn.
+  const announceModelChanges = (): void => {
+    if (registration === undefined) { announcedModels = ''; return }
+    const c = configForRoute()
+    const catalog = catalogForConfig(c)
+    const fingerprint = JSON.stringify([catalog?.source, catalog?.accountRef, catalog?.ids, catalog?.imageIds, catalog?.metadata, c.modelParamsJson, c.enabledModelsJson, c.verifiedModelsJson])
+    if (fingerprint === announcedModels) return
+    try {
+      if (typeof registration.replace === 'function') registration.replace([PROVIDER_ID])
+      announcedModels = fingerprint
+    } catch (error: unknown) {
+      ctx.logger.warn(`llm-opendesign-go: model directory notification failed (${String(error)})`)
+    }
+  }
 
   /**
    * The attachment store, resolved through its own injection scope.
@@ -791,6 +809,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     if ((!configured || !enabled) && registration !== undefined) {
       registration()
       registration = undefined
+      announcedModels = ''
       if (!enabled) ctx.logger.info('llm-opendesign-go: disabled by configuration; the route is withdrawn')
       publishDiagnostics(configured, triedRef)
       return
@@ -821,6 +840,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
         if (key === undefined) continue
         if (lastCatalog?.ref !== ref || lastCatalog.scope !== catalogScope(current()) || lastCatalog.key !== key) liveCatalog = undefined
         applyRoute(true, ref)
+        announceModelChanges()
         if (current().enabled && registration !== undefined) {
           await publishCatalog(ref, key, check)
           if (check === routeCheck && requestedScope === catalogScope(current())) publishDiagnostics(true, ref)
@@ -858,6 +878,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     let previous = routeKey()
     let refreshedAt = Date.now()
     const timer = setInterval(() => {
+      announceModelChanges()
       const next = routeKey()
       const now = Date.now()
       if (next === previous && (!current().enabled || now - refreshedAt < 300_000)) return
