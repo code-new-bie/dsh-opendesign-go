@@ -31,6 +31,7 @@ import { explainRouteProblem, modelCountOf } from './route-explanation.ts'
 import { UsageCard } from './UsageCard.tsx'
 import { AccountsCard } from './AccountsCard.tsx'
 import { ModelsCard } from './ModelsCard.tsx'
+import { EntitlementCard } from './EntitlementCard.tsx'
 import type { ChannelState, ExecuteAccountCommand } from './accounts-controller.ts'
 import type { RunUpdate, UpdateChannelState, UpdateOutcome } from './update-controller.ts'
 import { Badge, Button, Card, Row, Switch, cx } from './ui/primitives.tsx'
@@ -328,6 +329,7 @@ export function OpenDesignSection({
 
       <AccountsCard form={form} config={value} editable={editable} execute={execute} channelState={channelState} />
 
+      <EntitlementCard form={form} config={value} editable={editable} />
       <ModelsCard form={form} config={value} editable={editable} />
 
       <QuotaCard
