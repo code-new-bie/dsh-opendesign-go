@@ -18,6 +18,9 @@ import { PLUGIN_VERSION } from './config-contract.ts'
 
 /** Package name, as the registry, GitHub and the profile all spell it. */
 export const PACKAGE_NAME = 'dsh-opendesign-go'
+export const FORK_REPOSITORY = 'code-new-bie/dsh-opendesign-go'
+export const FORK_RELEASES_URL = `https://github.com/${FORK_REPOSITORY}/releases`
+export const FORK_LATEST_RELEASE_URL = `https://api.github.com/repos/${FORK_REPOSITORY}/releases/latest`
 
 /** Registry document this plugin reads its own latest version from. */
 export const REGISTRY_LATEST_URL = `https://registry.npmjs.org/${PACKAGE_NAME}/latest`
@@ -29,7 +32,7 @@ export const REGISTRY_LATEST_URL = `https://registry.npmjs.org/${PACKAGE_NAME}/l
  * release and no GitHub Release, so the releases endpoint answers 404 while the
  * tags endpoint carries the whole history.
  */
-export const GITHUB_TAGS_URL = `https://api.github.com/repos/EliteOtaku/${PACKAGE_NAME}/tags?per_page=30`
+export const GITHUB_TAGS_URL = `https://api.github.com/repos/${FORK_REPOSITORY}/tags?per_page=30`
 
 /** One release found on the registry. */
 export interface LatestRelease {
@@ -299,4 +302,42 @@ export function snapshotOf(
     ...(tag === undefined ? {} : { github: tag }),
     checkedAt: now.toISOString(),
   })
+}
+
+/** Only an actual non-draft release with a packaged tarball is installable. */
+export async function fetchForkRelease(fetchImpl: typeof fetch = fetch): Promise<string | undefined> {
+  try {
+    const response = await fetchImpl(FORK_LATEST_RELEASE_URL, {
+      headers: { accept: 'application/vnd.github+json', 'user-agent': PACKAGE_NAME },
+      signal: AbortSignal.timeout(15000),
+    })
+    if (!response.ok) return undefined
+    const raw: unknown = await response.json()
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+    const row = raw as Record<string, unknown>
+    if (row.draft !== false || row.prerelease !== false || typeof row.tag_name !== 'string') return undefined
+    if (!Array.isArray(row.assets) || !row.assets.some(asset => asset && typeof asset.name === 'string' && asset.name.endsWith('.tgz'))) return undefined
+    return parseLatestTag([{ name: row.tag_name }])
+  } catch { return undefined }
+}
+
+export function forkSnapshotOf(tag: string | undefined, now: Date = new Date()): string {
+  return JSON.stringify({ ...JSON.parse(snapshotOf(undefined, tag, now)), repository: FORK_REPOSITORY })
+}
+
+/** Reject upstream and legacy snapshots rather than advertising their updates. */
+export function parseForkVersionLine(raw: string | undefined): VersionLine {
+  try {
+    const row = JSON.parse(raw ?? '')
+    if (row?.repository === FORK_REPOSITORY) {
+      const line = parseVersionLine(raw)
+      return { ...line, npm: undefined, aheadOf: line.aheadOf.filter(source => source === 'github') }
+    }
+  } catch { /* invalid cache */ }
+  return parseVersionLine(undefined)
+}
+
+export function forkVersionStateOf(line: VersionLine): VersionState {
+  if (line.aheadOf.includes('github')) return 'outdated'
+  return line.github === undefined ? 'unknown' : 'current'
 }
