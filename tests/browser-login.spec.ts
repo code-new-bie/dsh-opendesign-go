@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { ConsoleLogin } from '../src/device-login.ts'
 import { BROWSER_LOGIN_REF, deviceWorkspaceHeader, officialBrowserGateway } from '../src/browser-account.ts'
 import { browserGrantFor, grantMatches, parseBrowserGrant, verifyDeviceWorkspace } from '../src/browser-grant.ts'
 import { browserStatusSchema } from '../src/browser-login-contract.ts'
@@ -53,4 +54,37 @@ describe('browser device login', () => {
     expect(() => browserStatusSchema.parse({jobId:'a',state:'success',configured:true,workspaceId:'workspace-a',activationUrl:link})).toThrow()
     expect(() => browserStatusSchema.parse({jobId:'a',state:'waiting',configured:false,activationUrl:'https://other.example/',userCode:'ABCD-1234',expiresAt:new Date().toISOString()})).toThrow()
   })
+})
+
+it('completes device authorization without placing either token in the public state', async () => {
+  const authorization = { deviceId:'device-a', deviceSecret:'private-device-secret', userCode:'ABCD-1234', activationUrl:link, expiresAt:new Date(Date.now()+60_000).toISOString(), pollIntervalSeconds:1 }
+  const requests: string[] = []
+  const fetcher = vi.fn(async (url: string) => {
+    requests.push(url)
+    return new Response(JSON.stringify(requests.length === 1 ? authorization : {status:'approved', ...pair}))
+  })
+  const commit = vi.fn(async () => {})
+  const login = new ConsoleLogin({capture:()=> 'revision-a',commit}, {fetcher:fetcher as unknown as typeof fetch,delay:async()=>{}})
+  try {
+    login.start({expectedRevision:'revision-a'})
+    await vi.waitFor(() => expect(login.status().state).toBe('success'))
+    expect(commit).toHaveBeenCalledWith(pair,'revision-a',expect.any(AbortSignal))
+    expect(requests).toEqual([
+      'https://amr-api.open-design.ai/api/v1/cli/device-authorizations',
+      'https://amr-api.open-design.ai/api/v1/cli/device-authorizations/device-a/token',
+    ])
+    expect(JSON.stringify(login.status())).not.toMatch(/private-device-secret|control-test|runtime-test|activationUrl|userCode/)
+  } finally {login.dispose()}
+})
+
+it('cancels an in-flight request without committing credentials', async () => {
+  const commit = vi.fn(async()=>{})
+  const login = new ConsoleLogin({capture:()=> 'revision-a',commit},{fetcher:async()=>new Promise<Response>(()=>{})})
+  const job = login.start({expectedRevision:'revision-a'})
+  try {
+    await Promise.resolve()
+    login.cancel({jobId:job.jobId!})
+    expect(login.status().state).toBe('cancelled')
+    expect(commit).not.toHaveBeenCalled()
+  } finally {login.dispose()}
 })
