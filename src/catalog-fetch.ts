@@ -8,9 +8,8 @@
  * models or advertises models the account cannot use, and the second failure is
  * a 403 the user sees as "the plugin is broken".
  *
- * The shape is the gateway's own, so several plausible envelopes are accepted
- * and anything unrecognised reads as "no catalog this start" rather than an
- * error. The caller falls back to the bundled list.
+ * The shape is the gateway's own, so several plausible envelopes are accepted.
+ * An unrecognised or malformed nonempty list is not an entitlement result.
  *
  * One field matters beyond the id: whether the entry produces text. The catalog
  * mixes chat models and image-generation models, and the two need different
@@ -88,7 +87,7 @@ function entriesOf(body: unknown): GatewayModelEntry[] | undefined {
   }
   // An empty list is a real answer — an account with no entitlement — and is
   // returned as such so the caller can tell it from a failed read.
-  return entries
+  return rows.length > 0 && entries.length === 0 ? undefined : entries
 }
 
 /**
