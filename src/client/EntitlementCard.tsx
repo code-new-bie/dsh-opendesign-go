@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { OpenDesignConfig } from '../config-contract.ts'
@@ -18,6 +18,8 @@ export function EntitlementCard({ form, config, editable }: {
   const catalog = catalogForConfig(config)
   const matched = config === undefined ? [] : (catalog?.ids ?? []).filter(id => permitsModel(config, id))
   const missing = confirmed?.ids.filter(id => !catalog?.ids.includes(id)) ?? []
+  const textareaId = useId()
+  const [draftScope, setDraftScope] = useState<string | undefined>(undefined)
   const [draft, setDraft] = useState('')
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -36,6 +38,7 @@ export function EntitlementCard({ form, config, editable }: {
   }
   const save = (): void => {
     if (config === undefined) return
+    if (scope === undefined || scope !== draftScope) { setNotice('账号或工作空间已改变，请重新打开确认名单。'); return }
     const ids = parseConfirmedIds(draft)
     if (ids === undefined) { setNotice('请填写有效的模型 ID，每行一个或 JSON 字符串数组。'); return }
     const value = makeConfirmation(config, ids)
@@ -46,6 +49,7 @@ export function EntitlementCard({ form, config, editable }: {
     <Card title="套餐模型确认"
       description="将 OpenDesign 控制台当前工作空间的实际套餐模型 ID 填入。确认名单不是服务端签发的权限证明；仅限制本插件的模型选择和推理请求。"
       actions={<Button disabled={!editable || busy || scope === undefined} onClick={() => {
+        setDraftScope(scope)
         setDraft(confirmed?.ids.join('\n') ?? '')
         setEditing(!editing)
         setNotice('')
@@ -57,8 +61,8 @@ export function EntitlementCard({ form, config, editable }: {
       {missing.length > 0 && <Hint>确认名单中未出现在当前网关目录：{missing.join('、')}</Hint>}
       {editing && (
         <>
-          <label htmlFor="od-confirmed-models">控制台模型 ID（每行一个，或 JSON 数组）</label>
-          <textarea id="od-confirmed-models" rows={6} value={draft} onChange={event => setDraft(event.target.value)}
+          <label htmlFor={textareaId}>控制台模型 ID（每行一个，或 JSON 数组）</label>
+          <textarea id={textareaId} rows={6} value={draft} onChange={event => setDraft(event.target.value)}
             disabled={!editable || busy} style={{ width: '100%', boxSizing: 'border-box', font: 'inherit', resize: 'vertical', color: 'inherit', background: 'transparent' }} />
           <Button variant="primary" disabled={!editable || busy || scope === undefined} onClick={save}>保存并启用严格模式</Button>
         </>
