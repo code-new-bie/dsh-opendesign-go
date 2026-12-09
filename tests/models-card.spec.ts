@@ -87,7 +87,7 @@ describe('ModelsCard catalog', () => {
   it('does not display another account’s directory', () => {
     const html = render({ ...catalog(['deepseek-v4.1-flash']), apiKeyEnv: 'OTHER_ACCOUNT' })
     expect(html).not.toContain('DeepSeek V4.1 Flash')
-    expect(html).toContain('尚未获取当前账号的模型目录')
+    expect(html).toContain('已有模型目录缓存，但与当前账号或工作空间不匹配')
   })
 
   it('honours an empty snapshot instead of substituting the bundled list', () => {
