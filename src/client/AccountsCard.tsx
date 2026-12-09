@@ -174,7 +174,7 @@ export function AccountsCard({ form, config, editable, execute, channelState }: 
                 {index === 0 && <Badge tone="ok">当前</Badge>}
               </div>
               <div className={styles.accountActions}>
-                {index !== 0 && (
+                {index !== 0 && account.apiKeyEnv !== BROWSER_LOGIN_REF && (
                   <Button disabled={!editable || busy} onClick={() => { select(account.apiKeyEnv) }}>
                     设为当前
                   </Button>
