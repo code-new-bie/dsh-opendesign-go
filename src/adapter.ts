@@ -40,7 +40,7 @@ import type {
 } from '@deepseek-ai/dsh-llm'
 import { catalogRowsOf, isImageModel, parseCatalog } from './catalog.ts'
 import { DEFAULT_REASONING_EFFORT, REASONING_EFFORTS, paramsOf } from './model-params.ts'
-import type { ModelParamOverride, ModelParams } from './model-params.ts'
+import type { GatewayModelMetadata, ModelParamOverride, ModelParams } from './model-params.ts'
 import { estimatePromptTokens, fitMaxTokens, reservedOutputTokens, usableInputTokens } from './output-budget.ts'
 import { DISPLAY_NAME, ANTHROPIC_VERSION, type OpenDesignConfig, type ProtocolId } from './config-contract.ts'
 import { toChatMessages, toChatTools } from './conversion.ts'
@@ -162,10 +162,10 @@ export interface OpenDesignAdapterOptions {
  */
 function projectRow(
   provider: string,
-  row: { readonly id: string, readonly name: string },
+  row: { readonly id: string, readonly name: string, readonly metadata?: GatewayModelMetadata },
   overrides: Readonly<Record<string, ModelParamOverride>> | undefined,
 ): LlmModelInfo {
-  const params = paramsOf(row.id, overrides)
+  const params = paramsOf(row.id, overrides, row.metadata)
   return {
     provider,
     id: row.id,
@@ -274,7 +274,7 @@ export class OpenDesignAdapter extends LlmAdapter {
   async resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
     const config = this.#options.config()
     const row = catalogRowsOf(parseCatalog(config.catalogJson)).find((entry) => entry.id === model)
-    const params = paramsOf(model, config.modelParams)
+    const params = paramsOf(model, config.modelParams, row?.metadata)
     // Offer only what this model takes. The gateway rejects a value its
     // neighbour accepts — GLM answers 400 outside low/high/max, and Kimi stops at
     // xhigh — so a shared list both errored on some models and hid the top level
@@ -337,7 +337,8 @@ export class OpenDesignAdapter extends LlmAdapter {
   #imageResolverFor(model: string): ImageDataUrlResolver | undefined {
     const resolve = this.#options.imageDataUrl
     if (resolve === undefined) return undefined
-    const params = paramsOf(model, this.#options.config().modelParams)
+    const config = this.#options.config()
+    const params = paramsOf(model, config.modelParams, parseCatalog(config.catalogJson)?.metadata?.[model])
     if (!params.inputModalities.includes('image')) return undefined
     return resolve
   }
@@ -661,7 +662,7 @@ function chatBody(
   // A caller-provided cap wins; otherwise the model's own output budget is used,
   // because leaving the field out lets the provider pick an output size that
   // overflows the window it just measured the input against.
-  const params = paramsOf(options.model, config.modelParams)
+  const params = paramsOf(options.model, config.modelParams, parseCatalog(config.catalogJson)?.metadata?.[options.model])
   const requested = options.maxTokens ?? params.maxTokens
   // The provider checks input + max_tokens against the window before running
   // anything, so a large advertised output cap refuses otherwise-valid input.
@@ -702,7 +703,7 @@ function chatBodyForResponses(
     stream: true,
   }
   if (options.temperature !== undefined) body.temperature = options.temperature
-  const params = paramsOf(options.model, config.modelParams)
+  const params = paramsOf(options.model, config.modelParams, parseCatalog(config.catalogJson)?.metadata?.[options.model])
   const requested = options.maxTokens ?? params.maxTokens
   const fitted = fitMaxTokens(requested, params.contextWindow, estimatePromptTokens(projected.input, projected.tools))
   if (fitted !== undefined) body.max_output_tokens = fitted
@@ -749,7 +750,7 @@ function chatBodyForAnthropic(
   // absent cap lets the provider choose. The clamp below therefore has a floor:
   // when the prompt fills the window outright, `fitMaxTokens` returns undefined
   // and omitting the field would be a 400 rather than a small reply.
-  const params = paramsOf(options.model, config.modelParams)
+  const params = paramsOf(options.model, config.modelParams, parseCatalog(config.catalogJson)?.metadata?.[options.model])
   const requested = options.maxTokens ?? params.maxTokens
   const fitted = fitMaxTokens(
     requested,
