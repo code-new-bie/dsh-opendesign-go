@@ -304,21 +304,46 @@ export function snapshotOf(
   })
 }
 
-/** Only an actual non-draft release with a packaged tarball is installable. */
-export async function fetchForkRelease(fetchImpl: typeof fetch = fetch): Promise<string | undefined> {
+export interface ForkRelease {
+  readonly version: string
+  readonly commit: string
+  readonly spec: string
+  readonly archive: string
+}
+
+export function forkGitSpec(commit: string): string | undefined {
+  return /^[a-f0-9]{40}$/u.test(commit) ? `git+https://github.com/${FORK_REPOSITORY}.git#${commit}` : undefined
+}
+
+/** Reject unbuilt tags, wrong assets, prereleases, arbitrary URLs and floating refs. */
+export function parseForkRelease(raw: unknown): ForkRelease | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const r = raw as Record<string, unknown>
+  if (r.draft !== false || r.prerelease !== false || typeof r.tag_name !== 'string' ||
+      !/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(r.tag_name) ||
+      typeof r.target_commitish !== 'string' || !Array.isArray(r.assets)) return undefined
+  const version = r.tag_name.slice(1)
+  const spec = forkGitSpec(r.target_commitish)
+  if (!spec) return undefined
+  const prefix = `${FORK_RELEASES_URL}/download/${r.tag_name}/`
+  const archive = `${prefix}${PACKAGE_NAME}-${version}.tgz`
+  const has = (name: string, url: string): boolean => r.assets instanceof Array && r.assets.some(a => a && a.name === name && a.browser_download_url === url && a.state === 'uploaded' && typeof a.size === 'number' && a.size > 0)
+  if (!has(`${PACKAGE_NAME}-${version}.tgz`, archive) || !has('SHA256SUMS',prefix+'SHA256SUMS')) return undefined
+  return { version, commit:r.target_commitish, spec, archive }
+}
+
+export async function fetchForkInstallRelease(fetchImpl: typeof fetch = fetch): Promise<ForkRelease | undefined> {
   try {
     const response = await fetchImpl(FORK_LATEST_RELEASE_URL, {
       headers: { accept: 'application/vnd.github+json', 'user-agent': PACKAGE_NAME },
-      signal: AbortSignal.timeout(15000),
+      redirect: 'error', signal: AbortSignal.timeout(15_000),
     })
     if (!response.ok) return undefined
-    const raw: unknown = await response.json()
-    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
-    const row = raw as Record<string, unknown>
-    if (row.draft !== false || row.prerelease !== false || typeof row.tag_name !== 'string') return undefined
-    if (!Array.isArray(row.assets) || !row.assets.some(asset => asset && typeof asset.name === 'string' && asset.name.endsWith('.tgz'))) return undefined
-    return parseLatestTag([{ name: row.tag_name }])
+    return parseForkRelease(await response.json())
   } catch { return undefined }
+}
+export async function fetchForkRelease(fetchImpl: typeof fetch = fetch): Promise<string | undefined> {
+  return (await fetchForkInstallRelease(fetchImpl))?.version
 }
 
 export function forkSnapshotOf(tag: string | undefined, now: Date = new Date()): string {
