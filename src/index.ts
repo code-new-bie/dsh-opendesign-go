@@ -387,6 +387,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     const config = current()
     const baseURL = config.baseURL
     const scope = catalogScope(config)
+    ctx.logger.info(`llm-opendesign-go: requesting model directory for ${ref}`)
     const result = await readGatewayModels(baseURL, key)
     if (check !== routeCheck || scope !== catalogScope(current()) || !current().enabled) return
     const entries = result.ok ? result.entries.filter(entry => isSupportedOutput(entry.outputModalities)) : undefined
@@ -414,11 +415,11 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
         scope, accountRef: ref,
         source: 'fallback',
         ...split,
-        error: !result.ok && result.reason === 'auth' ? `模型目录鉴权失败（HTTP ${result.status}）` : previous === undefined ? '未能读取网关模型目录，暂无已确认模型' : '未能刷新网关模型目录，显示本次运行中同一凭据的上次目录',
+        error: result.ok ? '目录读取失败' : (result.reason === 'auth' ? `模型目录鉴权失败（HTTP ${result.status}）` : result.reason === 'http' ? `模型目录请求失败（HTTP ${result.status}）` : result.reason === 'invalid' ? '模型目录响应格式不兼容' : '模型目录网络连接失败或超时') + (previous === undefined ? '，暂无已确认模型' : '，显示本次运行中同一凭据的上次目录'),
       }
       : { asOf, scope, accountRef: ref, source: 'gateway', ...split }
     ctx.logger.info(
-      `llm-opendesign-go: catalog ${payload.source} (${split.ids.length} models, ${split.imageIds.length} image)`,
+      `llm-opendesign-go: catalog ${payload.source} (${split.ids.length} models, ${split.imageIds.length} image)${result.ok ? '' : ` reason=${result.reason} status=${result.status ?? 'n/a'}`}`,
     )
     const json = JSON.stringify(payload)
     liveCatalog = { scope, json }
@@ -426,7 +427,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     if (write !== undefined) void catalogRetry.publish(
       () => ({ fingerprint: json, json }),
       (value) => check === routeCheck && scope === catalogScope(current()) ? write('catalogJson', value) : Promise.resolve(false),
-    )
+    ).then(stored => { if (check === routeCheck) ctx.logger.info(`llm-opendesign-go: catalog cache ${stored ? 'stored' : 'not stored'}`) })
   }
 
   // One registry read per start, and one more a minute later when the first
