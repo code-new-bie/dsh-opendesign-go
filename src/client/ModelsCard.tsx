@@ -203,8 +203,10 @@ export function ModelsCard({ form, config, editable }: {
                 <div className={styles.modelMain}>
                   <Switch checked={on} disabled={!editable || !permitted} onChange={() => { toggle(model.id) }} label={`在模型列表中${on ? '停用' : '启用'} ${model.name}`} />
                   <div className={styles.modelText}>
-                    <span className={styles.modelName}>{model.name}</span>
+                    <span className={styles.modelName}>{model.name}{model.metadata?.isDefault && ' · 网关默认'}</span>
                     <span className={styles.modelId}>{model.id}</span>
+                    {model.metadata?.cost !== undefined && <span className={styles.modelId}>网关成本等级：{model.metadata.cost}（非套餐倍率）</span>}
+                    {model.imageGeneration !== true && model.metadata?.contextWindow !== undefined && <span className={styles.modelId}>网关声明：上下文 {tokens(model.metadata.contextWindow)}{model.metadata.contextBudget !== undefined ? ` · 输入预算 ${tokens(model.metadata.contextBudget)}` : ''}{model.metadata.maxTokens !== undefined ? ` · 输出预算 ${tokens(model.metadata.maxTokens)}` : ''}</span>}
                     {strict && <span className={styles.modelId}>{permitted ? '已确认 · 允许调用' : '未通过确认 · 阻止调用'}</span>}
                     <span className={styles.modelId}>{billing.kind === 'coding' ? `Coding Plan 常规倍率 ${billing.multiplier}×（参考）` : '计费归属待核验'}</span>
                   </div>
