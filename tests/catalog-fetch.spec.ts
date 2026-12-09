@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fetchGatewayModels, readGatewayModels } from '../src/catalog-fetch.ts'
+import { isImageModel, isSupportedOutput } from '../src/catalog.ts'
 
 /** A fetch double returning one canned JSON body. */
 function respondWith(body: unknown, ok = true): typeof fetch {
@@ -124,5 +125,29 @@ describe('readGatewayModels', () => {
     const offline = (async () => { throw new Error('offline') }) as unknown as typeof fetch
     await expect(readGatewayModels(BASE, 'key', invalid)).resolves.toEqual({ ok: false, reason: 'invalid' })
     await expect(readGatewayModels(BASE, 'key', offline)).resolves.toEqual({ ok: false, reason: 'network' })
+  })
+})
+
+describe('observed OpenDesign directory schema', () => {
+  it('parses representative text, image and video records without treating enabled as entitlement', async () => {
+    // Minimal representative records from the observed /models schema.
+    const result = await readGatewayModels(BASE, 'test-key', respondWith({ object: 'list', data: [
+      { id: 'deepseek-v4.1-flash', object: 'model', owned_by: 'vela', architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] }, metadata: { cost: 'low', capability: 'advanced', context_limit: 1048000, context_budget: 328000, output_budget: 128000 }, default: true, enabled: true },
+      { id: 'claude-opus-5', architecture: { input_modalities: ['text', 'image', 'file'], output_modalities: ['text'] }, metadata: { cost: 'very_high', capability: 'best_quality', context_limit: 1000000, context_budget: 232000, output_budget: 32000 }, enabled: true },
+      { id: 'nano-banana-3', architecture: { input_modalities: ['text', 'image'], output_modalities: ['image'] }, metadata: { capability: 'best_quality' }, enabled: true },
+      { id: 'wan-2.7', architecture: { input_modalities: ['text', 'image'], output_modalities: ['video'] }, metadata: { capability: 'advanced' }, enabled: true },
+      { id: 'disabled-model', enabled: false },
+    ] }))
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error('directory failed')
+    expect(result.entries.map(e => e.id)).toEqual(['deepseek-v4.1-flash', 'claude-opus-5', 'nano-banana-3', 'wan-2.7'])
+    expect(result.entries[0]?.metadata).toEqual({ contextWindow: 1048000, contextBudget: 328000, maxTokens: 128000, inputModalities: ['text','image'], cost: 'low', capability: 'advanced', isDefault: true })
+    expect(result.entries[1]?.metadata?.contextWindow).toBe(1000000)
+    const supported = result.entries.filter(e => isSupportedOutput(e.outputModalities))
+    expect(supported.map(e => e.id)).toEqual(['deepseek-v4.1-flash','claude-opus-5','nano-banana-3'])
+    expect(supported.filter(e => isImageModel(e.id, e.outputModalities)).map(e => e.id)).toEqual(['nano-banana-3'])
+  })
+  it('distinguishes an all-disabled directory from invalid JSON rows', async () => {
+    await expect(readGatewayModels(BASE, 'key', respondWith({ data: [{ id: 'disabled', enabled: false }] }))).resolves.toEqual({ ok: true, entries: [] })
   })
 })
