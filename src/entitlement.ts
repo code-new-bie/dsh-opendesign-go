@@ -1,4 +1,7 @@
+import { DEFAULT_API_KEY_ENV, DEFAULT_BASE_URL } from './config-contract.ts'
 import type { OpenDesignConfig } from './config-contract.ts'
+import type { PlanTier } from './plans.ts'
+import { isPublishedTier, publishedModelsOf } from './subscription-models.ts'
 import { catalogForConfig } from './catalog.ts'
 
 /** An operator-confirmed console model list, not a server-issued entitlement. */
@@ -6,13 +9,27 @@ export interface ConfirmedModels {
   readonly scope: string
   readonly ids: readonly string[]
   readonly confirmedAt: string
+  readonly tier?: PlanTier
 }
 
 /** Bind the confirmation to the selected credential reference, endpoint and explicit workspace. */
 export function entitlementScope(config: OpenDesignConfig): string | undefined {
-  const workspace = config.accounts?.find(a => a.apiKeyEnv === config.apiKeyEnv)?.workspaceId ?? config.workspaceId
-  if (!workspace?.trim() || !config.apiKeyEnv?.trim() || !config.baseURL?.trim()) return undefined
-  return JSON.stringify([config.apiKeyEnv, config.baseURL.replace(/\/+$/u, ''), workspace.trim()])
+  const ref = config.apiKeyEnv ?? DEFAULT_API_KEY_ENV
+  const baseURL = config.baseURL ?? DEFAULT_BASE_URL
+  const workspace = config.accounts?.find(a => a.apiKeyEnv === ref)?.workspaceId ?? config.workspaceId
+  if (!workspace?.trim() || !ref.trim() || !baseURL.trim()) return undefined
+  return JSON.stringify([ref, baseURL.trim().replace(/\/+$/u, ''), workspace.trim()])
+}
+
+/** The public-tier filter is local policy, so it may be used without console workspace ID. */
+function planScope(config: OpenDesignConfig): string {
+  const ref = config.apiKeyEnv ?? DEFAULT_API_KEY_ENV
+  const workspace = config.accounts?.find(a => a.apiKeyEnv === ref)?.workspaceId ?? config.workspaceId ?? ''
+  return JSON.stringify([ref, (config.baseURL ?? DEFAULT_BASE_URL).trim().replace(/\/+$/u, ''), workspace.trim()])
+}
+
+export function makePlanConfirmation(config: OpenDesignConfig, tier: PlanTier, now = new Date()): ConfirmedModels {
+  return { scope: planScope(config), ids: publishedModelsOf(tier), tier, confirmedAt: now.toISOString() }
 }
 
 /** An empty field is deliberately unfiltered. A nonempty malformed/stale field fails closed. */
@@ -26,6 +43,10 @@ export function confirmedModels(config: OpenDesignConfig): ConfirmedModels | und
     const raw: unknown = JSON.parse(config.verifiedModelsJson ?? '')
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
     const row = raw as Record<string, unknown>
+    if (row.tier !== undefined) {
+      if (!isPublishedTier(row.tier) || row.scope !== planScope(config) || typeof row.confirmedAt !== 'string') return undefined
+      return { scope: row.scope, ids: publishedModelsOf(row.tier), tier: row.tier, confirmedAt: row.confirmedAt }
+    }
     const scope = entitlementScope(config)
     if (scope === undefined || row.scope !== scope || typeof row.confirmedAt !== 'string'
       || !Array.isArray(row.ids) || row.ids.length > 1000
@@ -57,5 +78,5 @@ export function permitsModel(config: OpenDesignConfig, id: string): boolean {
   const confirmed = confirmedModels(config)
   const catalog = catalogForConfig(config)
   return confirmed !== undefined && catalog?.source === 'gateway'
-    && catalog.accountRef === config.apiKeyEnv && confirmed.ids.includes(id) && catalog.ids.includes(id)
+    && catalog.accountRef === (config.apiKeyEnv ?? DEFAULT_API_KEY_ENV) && confirmed.ids.includes(id) && catalog.ids.includes(id)
 }
