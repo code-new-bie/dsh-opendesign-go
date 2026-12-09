@@ -16,6 +16,10 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
+import { BROWSER_LOGIN_REF, browserAccount, workspaceFor } from './browser-account.ts'
+import { BROWSER_GRANT_KEY, browserGrantFor } from './browser-grant.ts'
+import { BrowserLoginService } from './browser-login-service.ts'
 import { LlmError, assertUsableApiKey } from '@deepseek-ai/dsh-llm'
 import type { AdapterRegistrationHandle } from '@deepseek-ai/dsh-llm'
 import { OpenDesignAdapter } from './adapter.ts'
@@ -156,6 +160,8 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   assertAccounts(initial.accounts, initial.apiKeyEnv)
   ctx.logger.info('llm-opendesign-go: mounted')
   installHostSettings(ctx)
+  let browserStore: CredentialProvider | undefined
+  let browserGeneration = 0
 
   /**
    * Retries for the two cached fields that are written once per change.
@@ -248,6 +254,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
    */
   const usageSource = (config: OpenDesignConfig): string => [
     String(config.useVelaCredential),
+    browserAccount(config) ? String(browserGeneration) : '',
     config.sessionRef,
     config.workspaceId,
     config.apiKeyEnv,
@@ -295,7 +302,16 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   const refreshUsage = async (options: { force?: boolean } = {}): Promise<UsageSnapshot | undefined> => {
     const config = current()
     let snapshot: UsageSnapshot
-    if (config.useVelaCredential) {
+    if (browserAccount(config)) {
+      // Both reads use the same captured grant; never borrow desktop quota.
+      const grant = await browserGrantFor(browserStore, config)
+      const browserUsage = new OpenDesignUsageService({
+        resolveSession: async () => grant?.controlKey,
+        workspaceOf: () => grant?.workspaceId,
+        activeRef: () => BROWSER_LOGIN_REF,
+      })
+      snapshot = await browserUsage.read()
+    } else if (config.useVelaCredential) {
       const vela = locateVela()
       if (vela === undefined) {
         snapshot = {
@@ -338,7 +354,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   /** Whether this configuration asks for a quota read at all. */
   const wantsUsage = (): boolean => {
     const config = current()
-    if (config.useVelaCredential) return true
+    if (browserAccount(config) || config.useVelaCredential) return true
     if (config.sessionRef.length === 0) return false
     return config.workspaceId.length > 0 || config.accounts?.some((row) => row.workspaceId) === true
   }
@@ -388,7 +404,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     const baseURL = config.baseURL
     const scope = catalogScope(config)
     ctx.logger.info(`llm-opendesign-go: requesting model directory for ${ref}`)
-    const result = await readGatewayModels(baseURL, key)
+    const result = await readGatewayModels(baseURL, key, undefined, undefined, ref === BROWSER_LOGIN_REF ? workspaceFor(config, ref) : undefined)
     if (check !== routeCheck || scope !== catalogScope(current()) || !current().enabled) return
     const entries = result.ok ? result.entries.filter(entry => isSupportedOutput(entry.outputModalities)) : undefined
     const asOf = new Date().toISOString()
@@ -633,7 +649,8 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
    * @returns the usable key, or undefined when nothing is configured for it.
    */
   let injectedResolver: ((ref: string) => Promise<string | undefined>) | undefined
-  const resolveApiKey = async (ref: string): Promise<string | undefined> => {
+  const resolveApiKey = async (ref: string, requestConfig: OpenDesignConfig = current()): Promise<string | undefined> => {
+    if (ref === BROWSER_LOGIN_REF) return (await browserGrantFor(browserStore, requestConfig))?.runtimeKey
     if (injectedResolver !== undefined) return injectedResolver(ref)
     const credentials = ctx.get('credentials')
     const hit = credentials !== undefined
@@ -819,7 +836,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   }
 
   const syncRoute = (
-    resolve: (ref: string) => Promise<string | undefined> = resolveApiKey,
+    resolve: (ref: string, config?: OpenDesignConfig) => Promise<string | undefined> = resolveApiKey,
   ): void => {
     const check = ++routeCheck
     catalogRetry.dispose()
@@ -827,14 +844,14 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     // any configured account could serve a request, so any of them counts.
     const config = current()
     const requestedScope = catalogScope(config)
-    const refs = config.autoSwitch && !strictEntitlements(config)
-      ? accountsOf(config).map((account) => account.apiKeyEnv)
+    const refs = config.autoSwitch && !strictEntitlements(config) && !browserAccount(config)
+      ? accountsOf(config).map((account) => account.apiKeyEnv).filter(ref => ref !== BROWSER_LOGIN_REF)
       : [config.apiKeyEnv]
     const anyRef = refs[0] ?? config.apiKeyEnv
     void (async () => {
       for (const ref of refs) {
         let key: string | undefined
-        try { key = await resolve(ref) } catch (error) {
+        try { key = await resolve(ref, config) } catch (error) {
           if (!(error instanceof LlmError) || error.code !== 'INVALID_CREDENTIAL') throw error
         }
         if (check !== routeCheck || requestedScope !== catalogScope(current())) return
@@ -910,6 +927,24 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       return assertUsableApiKey(hit, name, ref)
     }
     injectedResolver = resolveVia
+    const store = credentialsCtx.credentials
+    browserStore = store
+    if (typeof store?.readRecord === 'function' && typeof store?.modifyRecord === 'function' && typeof store?.deleteRecord === 'function') {
+      try { new BrowserLoginService(credentialsCtx, store, current) }
+      catch { ctx.logger.warn('llm-opendesign-go: browser login service unavailable; manual API Key remains supported') }
+      credentialsCtx.on('credentials/record-updated', (key) => {
+        if (key !== BROWSER_GRANT_KEY) return
+        browserGeneration += 1
+        if (!browserAccount(current())) return
+        lastGoodUsage = undefined
+        pendingUsage = undefined
+        liveCatalog = undefined
+        lastCatalog = undefined
+        syncRoute()
+        void refreshIfConfigured({ force: true })
+      })
+      credentialsCtx.effect(() => () => { if (browserStore === store) browserStore = undefined })
+    }
     credentialsCtx.on('credentials/reference-updated', (ref) => {
       const c = current()
       if (ref === c.apiKeyEnv || (c.autoSwitch && accountsOf(c).some((a) => a.apiKeyEnv === ref))) {
