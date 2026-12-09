@@ -25,6 +25,7 @@ import { DISPLAY_NAME, PROVIDER_ID, SETTINGS_NAMESPACE } from './config-contract
 import type { OpenDesignConfig } from './config-contract.ts'
 import { catalogScope, catalogForConfig, isImageModel, isSupportedOutput, listSeedModels } from './catalog.ts'
 import { readGatewayModels } from './catalog-fetch.ts'
+import { strictEntitlements } from './entitlement.ts'
 import type { GatewayModelMetadata } from './model-params.ts'
 import { accountsOf, assertAccounts } from './accounts.ts'
 import { LedgerStore } from './ledger-store.ts'
@@ -806,7 +807,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     // any configured account could serve a request, so any of them counts.
     const config = current()
     const requestedScope = catalogScope(config)
-    const refs = config.autoSwitch
+    const refs = config.autoSwitch && !strictEntitlements(config)
       ? accountsOf(config).map((account) => account.apiKeyEnv)
       : [config.apiKeyEnv]
     const anyRef = refs[0] ?? config.apiKeyEnv
@@ -851,7 +852,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   // settings change. Poll the existing in-memory config, not the network.
   const routeKey = (): string => {
     const c = current()
-    return JSON.stringify([c.enabled, catalogScope(c), c.refreshNonce])
+    return JSON.stringify([c.enabled, catalogScope(c), c.refreshNonce, strictEntitlements(c)])
   }
   ctx.effect(() => {
     let previous = routeKey()
