@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type { CredentialRecord, CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import type { OpenDesignConfig } from './config-contract.ts'
@@ -14,6 +15,7 @@ const record = (value: unknown): value is Record<string, unknown> => value !== n
 export interface BrowserGrant extends DeviceTokens {
   readonly workspaceId: string
   readonly memberId: string
+  readonly binding: string
 }
 export interface BrowserLoginStatus extends LoginStatus {
   readonly workspaceId?: string
@@ -26,7 +28,9 @@ export function parseBrowserGrant(value: CredentialRecord | undefined): BrowserG
   if (p.kind !== 'device' || !isSecret(p.controlKey) || !isSecret(p.runtimeKey) ||
     typeof p.workspaceId !== 'string' || !ID.test(p.workspaceId) ||
     typeof p.memberId !== 'string' || !ID.test(p.memberId)) return undefined
-  return { controlKey: p.controlKey, runtimeKey: p.runtimeKey, workspaceId: p.workspaceId, memberId: p.memberId }
+  // Older v0.1.30 records may lack binding; derive a stable non-secret identifier from their high-entropy paired tokens.
+  const binding = typeof p.binding === 'string' && /^[a-zA-Z0-9-]{1,128}$/u.test(p.binding) ? p.binding : createHash('sha256').update(JSON.stringify([p.runtimeKey,p.controlKey,p.workspaceId,p.memberId])).digest('hex')
+  return { controlKey: p.controlKey, runtimeKey: p.runtimeKey, workspaceId: p.workspaceId, memberId: p.memberId, binding }
 }
 
 export async function readBrowserGrant(store: CredentialProvider | undefined): Promise<BrowserGrant | undefined> {
@@ -60,7 +64,7 @@ export async function verifyDeviceWorkspace(tokens: DeviceTokens, signal: AbortS
   if (typeof workspace !== 'string' || !ID.test(workspace) || typeof value.workspaceMemberId !== 'string' ||
     !ID.test(value.workspaceMemberId) || (value.workspaceId !== undefined && value.workspaceId !== workspace) ||
     (value.memberStatus !== undefined && value.memberStatus !== 'active')) throw new Error('工作空间核验失败')
-  return { ...tokens, workspaceId: workspace, memberId: value.workspaceMemberId }
+  return { controlKey: tokens.controlKey, runtimeKey: tokens.runtimeKey, workspaceId: workspace, memberId: value.workspaceMemberId, binding: randomUUID() }
 }
 
 /** Only the credential provider receives the private pair. Settings and RPC see public status. */
