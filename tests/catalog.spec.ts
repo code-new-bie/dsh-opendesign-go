@@ -115,3 +115,11 @@ describe('account-scoped catalog', () => {
     expect(isImageModel('image', ['text', 'image'])).toBe(false)
   })
 })
+
+it('matches sparse client config against default-filled host config', () => {
+  const host = { apiKeyEnv: 'OPENDESIGN_ACCOUNT_1', baseURL: 'https://amr-link.open-design.ai/v1', autoSwitch: false, workspaceId: '', accounts: [{ apiKeyEnv: 'OPENDESIGN_ACCOUNT_1', workspaceId: 'workspace-a' }] } as import('../src/config-contract.ts').OpenDesignConfig
+  const client = { apiKeyEnv: host.apiKeyEnv, accounts: host.accounts, catalogJson: JSON.stringify({ source: 'gateway', ids: ['model-a'], accountRef: host.apiKeyEnv, scope: catalogScope(host) }) } as import('../src/config-contract.ts').OpenDesignConfig
+  expect(catalogForConfig(client)?.ids).toEqual(['model-a'])
+  expect(catalogForConfig({ ...client, baseURL: host.baseURL + '/' })?.ids).toEqual(['model-a'])
+  expect(catalogForConfig({ ...client, apiKeyEnv: 'OTHER' })).toBeUndefined()
+})
