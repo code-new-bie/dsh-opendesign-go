@@ -74,6 +74,20 @@ export function ModelsCard({ form, config, editable }: {
   // means the stored value is the truth.
   const [pending, setPending] = useState<readonly string[] | undefined>(undefined)
   const enabled = pending ?? stored
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<'all' | 'coding' | 'other' | 'image'>('all')
+  const [showBlocked, setShowBlocked] = useState(false)
+  const strictMode = config !== undefined && strictEntitlements(config)
+  const allowedRows = rows.filter(row => config !== undefined && permitsModel(config, row.id))
+  const shownRows = rows.filter(row => {
+    if (strictMode && !showBlocked && !allowedRows.includes(row)) return false
+    const needle = query.trim().toLowerCase()
+    if (needle && !`${row.name} ${row.id}`.toLowerCase().includes(needle)) return false
+    if (filter === 'image') return row.imageGeneration === true
+    if (filter === 'coding') return subscriptionModelOf(row.id).kind === 'coding'
+    if (filter === 'other') return row.imageGeneration !== true && subscriptionModelOf(row.id).kind !== 'coding'
+    return true
+  })
   const [editing, setEditing] = useState<string | undefined>(undefined)
   const [draftContext, setDraftContext] = useState('')
   const [draftMax, setDraftMax] = useState('')
@@ -98,7 +112,7 @@ export function ModelsCard({ form, config, editable }: {
       : [...current, model]
     // Writing the full catalog back means "all enabled" again; store empty so a
     // future model added to the seed is picked up without re-saving.
-    const allOn = next.length === rows.length
+    const allOn = rows.every(row => next.includes(row.id))
     // Paint first: a checkbox that stays still while the write is in flight
     // reads as a broken control even when the write succeeds.
     setPending(next)
@@ -169,17 +183,24 @@ export function ModelsCard({ form, config, editable }: {
           <span>{catalog === undefined ? (mismatched ? '已有模型目录缓存，但与当前账号或工作空间不匹配，请刷新。' : '尚未获取当前账号的模型目录，请点击刷新。') : catalog.error ?? (rows.length === 0 ? '网关未返回受支持的模型。' : `网关目录 · ${catalog.accountRef ?? ''} · ${catalog.asOf ?? ''}`)}</span>
           <span>目录仅代表网关返回结果，不保证剩余额度或实际调用成功。</span>
           <span>
-            关闭后该模型不再出现在会话的模型选择器里，但仍可用 API 直接调用。参数默认值取自各厂商公布的模型规格，留空即沿用。
+            开关控制会话选择器；严格套餐规则同时约束实际请求。
           </span>
           <span>
-            可用输入 = 上下文 − max(输出上限, 上下文/4)。网关按「输入 + max_tokens ≤ 上下文」判超限，
-            而会话界面只量输入，把这个差额算进去才不会在长对话里突然被拒。
+            可用输入按总窗口减去输出预留计算。
           </span>
         </>
       )}
     >
+      <div className={styles.editorRow}>
+        <Field label="搜索模型"><Input value={query} onChange={setQuery} placeholder="名称或模型 ID" /></Field>
+      </div>
+      <div className={styles.editorFoot}>
+        {([{id:'all',label:'全部'}, {id:'coding',label:'Coding Plan'}, {id:'other',label:'其他文本'}, {id:'image',label:'图像'}] as const).map(item => <Button key={item.id} variant={filter === item.id ? 'primary' : 'ghost'} onClick={() => setFilter(item.id)}>{item.label}</Button>)}
+      </div>
+      {strictMode && <div className={styles.editorFoot}><span className={styles.cap}>套餐规则允许 {allowedRows.length} / {rows.length} 个</span><Button onClick={() => setShowBlocked(!showBlocked)}>{showBlocked ? '隐藏未确认模型' : '查看未确认模型'}</Button></div>}
+      {shownRows.length === 0 && rows.length > 0 && <p className={styles.hint}>当前筛选没有匹配模型。</p>}
       <div className={styles.list}>
-        {rows.map((model) => {
+        {shownRows.map((model) => {
           const base = Object.hasOwn(MODEL_DEFAULTS, model.id) ? MODEL_DEFAULTS[model.id] : undefined
           // A model the gateway grants but this build has no documentation for:
           // its numbers below are estimates, and the row says so.
@@ -247,7 +268,7 @@ export function ModelsCard({ form, config, editable }: {
                 )}
               </div>
 
-              {model.imageGeneration !== true && undocumented && (
+              {model.imageGeneration !== true && undocumented && isEditing && (
                 <p className={styles.hint}>
                   插件未收录该模型的已验证规格。{model.metadata ? '优先采用网关声明，缺失字段使用通用默认值。' : '上面是通用默认值（上下文 1M、输出 128K、全部思考档位）。'}
                   请按厂商文档核对后点「改参数」修改。
@@ -255,6 +276,10 @@ export function ModelsCard({ form, config, editable }: {
               )}
               {model.imageGeneration !== true && isEditing && (
                 <div className={styles.editor}>
+                  <div className={styles.editorFoot}>
+                    <span className={styles.cap}>总窗口档位</span>
+                    {Array.from(new Set([Math.floor(effective.contextWindow / 4), Math.floor(effective.contextWindow / 2), effective.contextWindow])).filter(n => n >= MIN_CONTEXT_WINDOW).map(n => <Button key={n} variant={draftContext === String(n) ? 'primary' : 'ghost'} onClick={() => setDraftContext(String(n))}>{tokens(n)}</Button>)}
+                  </div>
                   <div className={styles.editorRow}>
                     <Field label="上下文窗口">
                       <Input
