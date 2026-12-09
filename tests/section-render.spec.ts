@@ -11,6 +11,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
+import { NativeModelsPanel } from '../src/client/NativeModelsPanel.tsx'
 import { OpenDesignSection } from '../src/client/Section.tsx'
 import type { OpenDesignConfig } from '../src/config-contract.ts'
 import { FORK_REPOSITORY } from '../src/update-check.ts'
@@ -238,4 +239,13 @@ describe('settings section', () => {
     // With no report at all there is nothing stale to mention.
     expect(render(BASE)).toContain('宿主尚未上报路由状态')
   })
+})
+
+it('renders the account, entitlement and model controls inside the native footer', () => {
+  const config = { ...BASE, catalogJson: JSON.stringify({ source: 'gateway', ids: ['deepseek-v4.1-flash'], scope: catalogScope(BASE), accountRef: BASE.apiKeyEnv }) }
+  const html = renderToStaticMarkup(createElement(NativeModelsPanel, { form: staticForm(config), execute: () => Promise.resolve('applied' as const), channelState: 'idle' }))
+  expect(html).toContain('OpenDesign Go')
+  expect(html).toContain('套餐模型确认')
+  expect(html).toContain('DeepSeek V4.1 Flash')
+  expect(html).toContain('刷新模型')
 })
