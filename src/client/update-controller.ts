@@ -235,8 +235,12 @@ export function updateCommands(ctx: ClientContext): {
       // DSH 0.2.2-rc.1+ advertises git replacement; local archives and registry
       // installs must be migrated explicitly, never removed by this page.
       const source = bundle?.source ?? ''
-      const pinned = new RegExp('^(?:github:|git\\\\+https://github\\\\.com/|https://github\\\\.com/|git\\\\+ssh://git@github\\\\.com/|git@github\\\\.com:)' + FORK_REPOSITORY + '(?:\\\\.git)?#[a-f0-9]{40}$','u')
-      if (bundle?.update !== 'git' || !pinned.test(source) || !bundle.version || !/^\\d+\\.\\d+\\.\\d+$/u.test(bundle.version)) {
+      const prefixes = ['github:', 'git+https://github.com/', 'https://github.com/', 'git+ssh://git@github.com/', 'git@github.com:']
+      const pinned = prefixes.some(prefix => ['', '.git'].some(suffix => {
+        const base = prefix + FORK_REPOSITORY + suffix + '#'
+        return source.startsWith(base) && /^[a-f0-9]{40}$/u.test(source.slice(base.length))
+      }))
+      if (bundle?.update !== 'git' || !pinned || !bundle.version || !/^\d+\.\d+\.\d+$/u.test(bundle.version)) {
         return {ok:false,message:'当前安装不是支持原生升级的 Fork 固定 Git 版本。请先备份配置，按发布页迁移；不会自动卸载。'}
       }
       if (compareVersions(release.version,bundle.version) <= 0) return {ok:false,message:'目标版本不比当前安装更新。'}
