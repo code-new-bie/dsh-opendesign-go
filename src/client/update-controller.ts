@@ -211,115 +211,18 @@ export function updateCommands(ctx: ClientContext): {
   state: UpdateChannelState
   ready: PromiseLike<unknown>
 } {
-  let stage = 'mounting'
-  let manager: PluginManagerRemote | undefined
-
-  const ready = ctx.inject(['remote.pluginManager'], (remoteCtx) => {
-    const remote = remoteCtx.remote as unknown as { pluginManager?: PluginManagerRemote }
-    manager = remote.pluginManager
-    stage = manager === undefined ? 'namespace present but methods missing' : 'ready'
+  // Keep the profile untouched until a separately published and verified fork
+  // installer is selected by the user. The upstream registry uses this same
+  // package name and cannot safely restore a fork build.
+  void ctx
+  const manual: RunUpdate = async () => ({
+    ok: false,
+    message: 'Fork 仅支持从独立发布页手动安装，不会卸载现有版本或切换至上游 npm。',
   })
-
-  /** The manager, or the reason there is none. */
-  const require = (): PluginManagerRemote => {
-    if (manager === undefined) throw new Error('宿主未提供插件管理器（remote.pluginManager）')
-    return manager
-  }
-
-  /**
-   * Update through the registry, the route the desktop plugin manager uses.
-   * @param version - the version to install.
-   * @returns the outcome.
-   */
-  const updateFromNpm: RunUpdate = async (version) => {
-    try {
-      const pluginManager = require()
-      // Asking first turns "install failed" into a specific reason: the Host
-      // checks DSH compatibility per version and reports which requirement the
-      // running build misses.
-      // The second argument is required by the call convention even though the
-      // Host treats it as optional: the gateway compares the argument count with
-      // the declared parameter list, so omitting it fails before the value is
-      // ever validated. `undefined` means "no registry preference".
-      const listing = unwrap(await pluginManager.listVersions(PACKAGE_NAME, undefined))
-      if (listing.status === 'refused') {
-        return { ok: false, message: `读不到可用版本（${listing.problem}）：${listing.reason}` }
-      }
-      const row = listing.versions.find((item) => item.version === version)
-      if (row === undefined) {
-        return { ok: false, message: `registry 上没有比 ${listing.installed} 更新的 ${version}` }
-      }
-      if (row.incompatible !== undefined) {
-        return { ok: false, message: `${version} 要求的 DSH 版本高于当前运行版本` }
-      }
-      const answer = unwrap(await pluginManager.updateBundle(PACKAGE_NAME, version, {
-        registry: listing.registry,
-        requestId: crypto.randomUUID(),
-      }))
-      return updateBundleOutcome(answer)
-    } catch (error: unknown) {
-      return { ok: false, message: `更新失败：${error instanceof Error ? error.message : String(error)}` }
-    }
-  }
-
-  /**
-   * Install the repository tag, removing the registry copy first.
-   *
-   * The Host refuses `installBundle` for a name the profile already holds, so
-   * the old version has to go first. That makes the restore below load-bearing:
-   * without it a failed install leaves the user with no plugin at all.
-   * @param version - the tag's version, without the leading `v`.
-   * @returns the outcome.
-   */
-  const installFromGithub: RunUpdate = async (version) => {
-    let removed: string | undefined
-    try {
-      const pluginManager = require()
-      const removal = unwrap(await pluginManager.removeBundle(PACKAGE_NAME))
-      if (removal.application === 'failed' || removal.application === 'cancelled') {
-        return { ok: false, message: `卸载当前版本失败，未做改动：${refusalText(removal)}` }
-      }
-      removed = removal.version
-      const spec = `github:EliteOtaku/${PACKAGE_NAME}#v${version}`
-      const install = unwrap(await pluginManager.installBundle(spec, {
-        enabled: true,
-        requestId: crypto.randomUUID(),
-      }))
-      if (install.application === 'failed' || install.application === 'cancelled') {
-        throw new Error(refusalText(install))
-      }
-      return appliedText(install, version)
-    } catch (error: unknown) {
-      const reason = error instanceof Error ? error.message : String(error)
-      if (removed === undefined) return { ok: false, message: `从 GitHub 安装失败：${reason}` }
-      // The old version is already gone; saying so without trying to put it back
-      // would leave the user with a missing plugin and no way to know why.
-      try {
-        const restore = unwrap(await require().installBundle(`${PACKAGE_NAME}@${removed}`, {
-          enabled: true,
-          requestId: crypto.randomUUID(),
-        }))
-        const restored = restore.application !== 'failed' && restore.application !== 'cancelled'
-        return {
-          ok: false,
-          message: restored
-            ? `从 GitHub 安装失败，已恢复 ${removed}：${reason}`
-            : `从 GitHub 安装失败，且恢复 ${removed} 也失败（${refusalText(restore)}）——请在插件管理里重装`,
-        }
-      } catch (restoreError: unknown) {
-        const detail = restoreError instanceof Error ? restoreError.message : String(restoreError)
-        return {
-          ok: false,
-          message: `从 GitHub 安装失败（${reason}），且无法恢复 ${removed}（${detail}）——请在插件管理里重装`,
-        }
-      }
-    }
-  }
-
   return {
-    updateFromNpm,
-    installFromGithub,
-    state: () => stage,
-    ready,
+    updateFromNpm: manual,
+    installFromGithub: manual,
+    state: () => 'Fork 手动安装',
+    ready: Promise.resolve(),
   }
 }
