@@ -23,8 +23,8 @@ import { Config, assertApiKeyEnv, assertBaseURL, readConfig } from './config.ts'
 import type { LiveConfig } from './config.ts'
 import { DISPLAY_NAME, PROVIDER_ID, SETTINGS_NAMESPACE } from './config-contract.ts'
 import type { OpenDesignConfig } from './config-contract.ts'
-import { isImageModel, listSeedModels } from './catalog.ts'
-import { fetchGatewayModels } from './catalog-fetch.ts'
+import { catalogScope, isImageModel, isSupportedOutput, listSeedModels } from './catalog.ts'
+import { readGatewayModels } from './catalog-fetch.ts'
 import { accountsOf, assertAccounts } from './accounts.ts'
 import { LedgerStore } from './ledger-store.ts'
 import { costOf, summarize } from './usage-ledger.ts'
@@ -305,11 +305,13 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
         }
       } else {
         ctx.logger.info(`llm-opendesign-go: reading quota via vela (${vela.via}) ${vela.path}`)
-        snapshot = await readVelaUsage(vela.path, config.workspaceId)
+        const workspace = config.accounts?.find(account => account.apiKeyEnv === config.apiKeyEnv)?.workspaceId ?? config.workspaceId
+        snapshot = await readVelaUsage(vela.path, workspace)
       }
     } else {
       snapshot = await usage.read()
     }
+    if (usageSource(config) !== usageSource(current())) return undefined
     if (usable(snapshot)) {
       lastGoodUsage = { source: usageSource(config), snapshot }
     } else if (lastGoodUsage !== undefined && lastGoodUsage.source === usageSource(config)) {
@@ -370,19 +372,26 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
    * @param key - resolved key from the same credential scope as route registration.
    * @param check - generation of the route check that owns this read.
    */
-  let lastCatalog: { ref: string, baseURL: string, key: string, ids: string[], imageIds: string[] } | undefined
+  let lastCatalog: { ref: string, scope: string, key: string, asOf: string, ids: string[], imageIds: string[] } | undefined
+  let liveCatalog: { scope: string, json: string } | undefined
+  const configForRoute = (): OpenDesignConfig => {
+    const c = current()
+    return { ...c, catalogJson: liveCatalog?.scope === catalogScope(c) ? liveCatalog.json : '{"source":"fallback","ids":[],"imageIds":[]}' }
+  }
   const publishCatalog = async (ref: string, key: string, check: number): Promise<void> => {
     const write = fieldWriterOf(ctx)
-    if (write === undefined) return
-    const baseURL = current().baseURL
-    const entries = await fetchGatewayModels(baseURL, key)
-    if (check !== routeCheck || baseURL !== current().baseURL) return
+    const config = current()
+    const baseURL = config.baseURL
+    const scope = catalogScope(config)
+    const result = await readGatewayModels(baseURL, key)
+    if (check !== routeCheck || scope !== catalogScope(current()) || !current().enabled) return
+    const entries = result.ok ? result.entries.filter(entry => isSupportedOutput(entry.outputModalities)) : undefined
     const asOf = new Date().toISOString()
     // The gateway mixes chat models with image-generation models, and the two
     // are served by different endpoints, so the snapshot records which is which.
     // An id the gateway did not describe is classified from the known-id table;
     // a declared modality always wins.
-    const previous = lastCatalog?.ref === ref && lastCatalog.baseURL === baseURL && lastCatalog.key === key
+    const previous = !result.ok && result.reason !== 'auth' && lastCatalog?.ref === ref && lastCatalog.scope === scope && lastCatalog.key === key
       ? lastCatalog : undefined
     const split = entries === undefined
       ? { ids: previous?.ids ?? [], imageIds: previous?.imageIds ?? [] }
@@ -392,23 +401,25 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
           .filter((entry) => isImageModel(entry.id, entry.outputModalities))
           .map((entry) => entry.id),
       }
-    if (entries !== undefined) lastCatalog = { ref, baseURL, key, ...split }
+    if (entries !== undefined) lastCatalog = { ref, scope, key, asOf, ...split }
     else if (previous === undefined) lastCatalog = undefined
     const payload = entries === undefined
       ? {
-        asOf,
+        asOf: previous?.asOf ?? asOf,
+        scope, accountRef: ref,
         source: 'fallback',
         ...split,
-        error: previous === undefined ? '未能读取网关模型目录，暂无已确认模型' : '未能刷新网关模型目录，显示本次运行中同一凭据的上次目录',
+        error: !result.ok && result.reason === 'auth' ? `模型目录鉴权失败（HTTP ${result.status}）` : previous === undefined ? '未能读取网关模型目录，暂无已确认模型' : '未能刷新网关模型目录，显示本次运行中同一凭据的上次目录',
       }
-      : { asOf, source: 'gateway', ids: split.ids, ...(split.imageIds.length === 0 ? {} : { imageIds: split.imageIds }) }
+      : { asOf, scope, accountRef: ref, source: 'gateway', ...split }
     ctx.logger.info(
       `llm-opendesign-go: catalog ${payload.source} (${split.ids.length} models, ${split.imageIds.length} image)`,
     )
     const json = JSON.stringify(payload)
-    void catalogRetry.publish(
-      () => ({ fingerprint: JSON.stringify({ ...payload, asOf: undefined, ref, baseURL }), json }),
-      (value) => check === routeCheck ? write('catalogJson', value) : Promise.resolve(false),
+    liveCatalog = { scope, json }
+    if (write !== undefined) void catalogRetry.publish(
+      () => ({ fingerprint: json, json }),
+      (value) => check === routeCheck && scope === catalogScope(current()) ? write('catalogJson', value) : Promise.resolve(false),
     )
   }
 
@@ -453,7 +464,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
 
   /** Configuration inputs that call for a fresh reading. */
   const quotaKey = (config: OpenDesignConfig): string =>
-    `${config.useVelaCredential}|${config.sessionRef}|${config.workspaceId}|${config.refreshNonce}`
+    JSON.stringify([usageSource(config), config.refreshNonce])
   let lastUsageKey = quotaKey(current())
   let retries = 0
   /** Read once, recording whether the result was usable. */
@@ -687,7 +698,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   ctx.inject(['tools'], (toolCtx) => {
     if (toolCtx.get('tools') === undefined) return
     toolCtx.effect(() => registerImageTool(toolCtx, {
-      config: current,
+      config: configForRoute,
       resolveApiKey,
       attachments: () => attachments,
     }), 'dsh-opendesign-go: image tool')
@@ -695,7 +706,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   })
 
   const adapter = new OpenDesignAdapter({
-    config: current,
+    config: configForRoute,
     resolveApiKey,
     imageDataUrl,
     attachments: () => attachments,
@@ -802,11 +813,16 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
         }
         if (check !== routeCheck) return
         if (key === undefined) continue
+        if (lastCatalog?.ref !== ref || lastCatalog.scope !== catalogScope(current()) || lastCatalog.key !== key) liveCatalog = undefined
         applyRoute(true, ref)
         if (current().enabled) await publishCatalog(ref, key, check)
         return
       }
-      if (check === routeCheck) applyRoute(false, anyRef)
+      if (check === routeCheck) {
+        liveCatalog = undefined
+        lastCatalog = undefined
+        applyRoute(false, anyRef)
+      }
     })()
       .catch((error: unknown) => {
         if (check !== routeCheck) return
@@ -858,7 +874,11 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     injectedResolver = resolveVia
     credentialsCtx.on('credentials/reference-updated', (ref) => {
       const c = current()
-      if (ref === c.apiKeyEnv || (c.autoSwitch && accountsOf(c).some((a) => a.apiKeyEnv === ref))) syncRoute()
+      if (ref === c.apiKeyEnv || (c.autoSwitch && accountsOf(c).some((a) => a.apiKeyEnv === ref))) {
+        liveCatalog = undefined
+        lastCatalog = undefined
+        syncRoute()
+      }
     })
     syncRoute()
   })
