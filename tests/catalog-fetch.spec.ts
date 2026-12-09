@@ -103,6 +103,16 @@ describe('fetchGatewayModels', () => {
 })
 
 describe('readGatewayModels', () => {
+  it('extracts bounded model metadata and ignores malformed metadata', async () => {
+    const response = respondWith({ data: [
+      { id: 'fresh', name: 'Fresh Model', context_length: 200000, metadata: { output_budget: 32000 }, architecture: { input_modalities: ['text', 'image', 'video'] }, reasoning_efforts: ['low', 'bogus', 'high'] },
+      { id: 'bad', context_length: -1, metadata: { output_budget: 999999999 }, input_modalities: ['video'], reasoning_efforts: ['unknown'] },
+    ] })
+    await expect(fetchGatewayModels(BASE, 'key', response)).resolves.toEqual([
+      { id: 'fresh', metadata: { name: 'Fresh Model', contextWindow: 200000, maxTokens: 32000, inputModalities: ['text', 'image'], reasoningEfforts: ['low', 'high'] } },
+      { id: 'bad' },
+    ])
+  })
   it('distinguishes credential rejection from temporary HTTP failures', async () => {
     for (const status of [401, 403, 503]) {
       const fetchImpl = (async () => ({ ok: false, status })) as unknown as typeof fetch
