@@ -49,21 +49,21 @@ export function BrowserLoginCard({ form, config, editable, active, call }: {
     if (previous !== BROWSER_LOGIN_REF && !accounts.some(row => row.apiKeyEnv === previous)) {
       accounts.push({ id: `legacy:${previous}`, name: '', apiKeyEnv: previous, ...(config.workspaceId ? { workspaceId: config.workspaceId } : {}) })
     }
-    // Keep a slot for the selected legacy browser reference. Never evict another account.
+    // Store the verified workspace on its own account row, not the global manual fallback.
     if (accounts.length >= MAX_ACCOUNTS) { setError('账号列表已满，请先移除一个不再使用的账号。'); return }
+    accounts.push({ id: 'browser-login', name: '浏览器授权账号', apiKeyEnv: BROWSER_LOGIN_REF, workspaceId: status.workspaceId })
     setBusy(true); setError(''); setNotice('')
     try {
       const accepted = await form.mutate([
         { op: 'set', path: ['accounts'], value: accounts.map(row => ({ id: row.id, name: row.name, apiKeyEnv: row.apiKeyEnv, ...(row.workspaceId === undefined ? {} : { workspaceId: row.workspaceId }) })) },
         { op: 'set', path: ['apiKeyEnv'], value: BROWSER_LOGIN_REF },
-        { op: 'set', path: ['workspaceId'], value: status.workspaceId },
         { op: 'set', path: ['autoSwitch'], value: false },
         { op: 'set', path: ['useVelaCredential'], value: false },
         { op: 'set', path: ['usageJson'], value: '' },
         { op: 'set', path: ['refreshNonce'], value: String(Date.now()) },
       ])
       if (accepted === false) setError('宿主拒绝修改，请重新读取配置。')
-      else setNotice('已选择浏览器授权账号；原 API Key 保留。请核对当前套餐规则。')
+      else setNotice('已选择浏览器授权账号；原 API Key 保留，模型权益将按实际账号核验。')
     } catch { setError('未能确认账号切换，请刷新后检查。') }
     finally { setBusy(false) }
   }
