@@ -208,7 +208,7 @@ export function ModelsCard({ form, config, editable }: {
                     {model.metadata?.cost !== undefined && <span className={styles.modelId}>网关成本等级：{model.metadata.cost}（非套餐倍率）</span>}
                     {model.imageGeneration !== true && model.metadata?.contextWindow !== undefined && <span className={styles.modelId}>网关声明：上下文 {tokens(model.metadata.contextWindow)}{model.metadata.contextBudget !== undefined ? ` · 输入预算 ${tokens(model.metadata.contextBudget)}` : ''}{model.metadata.maxTokens !== undefined ? ` · 输出预算 ${tokens(model.metadata.maxTokens)}` : ''}</span>}
                     {strict && <span className={styles.modelId}>{permitted ? '已确认 · 允许调用' : '未通过确认 · 阻止调用'}</span>}
-                    <span className={styles.modelId}>{billing.kind === 'coding' ? `Coding Plan 常规倍率 ${billing.multiplier}×（参考）` : '计费归属待核验'}</span>
+                    <span className={styles.modelId}>{billing.kind === 'coding' ? `Coding Plan 常规倍率 ${billing.multiplier}×（参考）` : billing.kind === 'flagship' || billing.kind === 'media' ? `${billing.kind === 'media' ? '媒体模型' : '旗舰模型'} · Go ${billing.minimumTier === 'plus' ? 'Plus' : 'Pro'} 起` : '官网归属待核验'}</span>
                   </div>
                 </div>
                 {/* A generation model has no context window, no max_tokens and
