@@ -1,0 +1,70 @@
+import { useState } from 'react'
+import type { ReactElement } from 'react'
+import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
+import type { OpenDesignConfig } from '../config-contract.ts'
+import { catalogForConfig } from '../catalog.ts'
+import { confirmedModels, entitlementScope, makeConfirmation, parseConfirmedIds, permitsModel, strictEntitlements } from '../entitlement.ts'
+import { Button, Card, Hint } from './ui/primitives.tsx'
+
+/** Edit only the non-secret, operator-confirmed list. No model probe or paid request. */
+export function EntitlementCard({ form, config, editable }: {
+  readonly form: ConfigForm<OpenDesignConfig>
+  readonly config: OpenDesignConfig | undefined
+  readonly editable: boolean
+}): ReactElement {
+  const strict = config !== undefined && strictEntitlements(config)
+  const confirmed = config === undefined ? undefined : confirmedModels(config)
+  const scope = config === undefined ? undefined : entitlementScope(config)
+  const catalog = catalogForConfig(config)
+  const matched = config === undefined ? [] : (catalog?.ids ?? []).filter(id => permitsModel(config, id))
+  const missing = confirmed?.ids.filter(id => !catalog?.ids.includes(id)) ?? []
+  const [draft, setDraft] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [notice, setNotice] = useState('')
+  const write = (raw: string): void => {
+    setBusy(true)
+    setNotice('')
+    void form.mutate([{ op: 'set', path: ['verifiedModelsJson'], value: raw }])
+      .then(accepted => {
+        if (accepted === false) { setNotice('宿主拒绝了修改'); return }
+        setEditing(false)
+        setNotice(raw === '' ? '已恢复网关目录模式' : '已保存工作空间确认名单')
+      })
+      .catch((error: unknown) => setNotice(String(error)))
+      .finally(() => setBusy(false))
+  }
+  const save = (): void => {
+    if (config === undefined) return
+    const ids = parseConfirmedIds(draft)
+    if (ids === undefined) { setNotice('请填写有效的模型 ID，每行一个或 JSON 字符串数组。'); return }
+    const value = makeConfirmation(config, ids)
+    if (value === undefined) { setNotice('请先为当前账号配置准确的工作空间 ID。'); return }
+    write(JSON.stringify(value))
+  }
+  return (
+    <Card title="套餐模型确认"
+      description="将 OpenDesign 控制台当前工作空间的实际套餐模型 ID 填入。确认名单不是服务端签发的权限证明；仅限制本插件的模型选择和推理请求。"
+      actions={<Button disabled={!editable || busy || scope === undefined} onClick={() => {
+        setDraft(confirmed?.ids.join('\n') ?? '')
+        setEditing(!editing)
+        setNotice('')
+      }}>{editing ? '取消' : '填写确认名单'}</Button>}>
+      <Hint>{strict ? '严格模式：仅允许确认名单与当前账号成功获取的网关目录交集；不自动切换其他账号。' : '网关目录模式：目录可见不代表套餐内或免费可用。'}</Hint>
+      {scope === undefined && <Hint>需先在账号配置中填写对应的工作空间 ID。</Hint>}
+      {strict && confirmed === undefined && <Hint>当前账号或工作空间尚未确认，已阻止所有推理调用。请重新确认。</Hint>}
+      {strict && confirmed !== undefined && <Hint>已确认 {confirmed.ids.length} 个 · 当前允许 {matched.length} 个 · 确认时间 {confirmed.confirmedAt}</Hint>}
+      {missing.length > 0 && <Hint>确认名单中未出现在当前网关目录：{missing.join('、')}</Hint>}
+      {editing && (
+        <>
+          <label htmlFor="od-confirmed-models">控制台模型 ID（每行一个，或 JSON 数组）</label>
+          <textarea id="od-confirmed-models" rows={6} value={draft} onChange={event => setDraft(event.target.value)}
+            disabled={!editable || busy} style={{ width: '100%', boxSizing: 'border-box', font: 'inherit', resize: 'vertical', color: 'inherit', background: 'transparent' }} />
+          <Button variant="primary" disabled={!editable || busy || scope === undefined} onClick={save}>保存并启用严格模式</Button>
+        </>
+      )}
+      {strict && <Button disabled={!editable || busy} onClick={() => write('')}>关闭严格模式（恢复目录模式）</Button>}
+      {notice && <Hint>{notice}</Hint>}
+    </Card>
+  )
+}
