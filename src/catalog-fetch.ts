@@ -129,11 +129,13 @@ export async function readGatewayModels(
   apiKey: string,
   fetchImpl: typeof fetch = fetch,
   timeoutMs = MODELS_TIMEOUT_MS,
+  workspaceId?: string,
 ): Promise<GatewayCatalogResult> {
   const base = baseURL.replace(/\/+$/u, '')
   try {
     const response = await fetchImpl(`${base}/models`, {
-      headers: { accept: 'application/json', authorization: `Bearer ${apiKey}` },
+      redirect: 'error',
+      headers: { accept: 'application/json', authorization: `Bearer ${apiKey}`, ...(workspaceId ? { 'x-vela-workspace-id': workspaceId } : {}) },
       signal: AbortSignal.timeout(timeoutMs),
     })
     if (!response.ok) return { ok: false, reason: response.status === 401 || response.status === 403 ? 'auth' : 'http', status: response.status }
