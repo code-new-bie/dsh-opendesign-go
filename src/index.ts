@@ -23,7 +23,7 @@ import { Config, assertApiKeyEnv, assertBaseURL, readConfig } from './config.ts'
 import type { LiveConfig } from './config.ts'
 import { DISPLAY_NAME, PROVIDER_ID, SETTINGS_NAMESPACE } from './config-contract.ts'
 import type { OpenDesignConfig } from './config-contract.ts'
-import { catalogScope, isImageModel, isSupportedOutput, listSeedModels } from './catalog.ts'
+import { catalogScope, catalogForConfig, isImageModel, isSupportedOutput, listSeedModels } from './catalog.ts'
 import { readGatewayModels } from './catalog-fetch.ts'
 import { accountsOf, assertAccounts } from './accounts.ts'
 import { LedgerStore } from './ledger-store.ts'
@@ -229,7 +229,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
    * would never fire — the throttle is what keeps a 60-second poll from becoming
    * 1,440 profile-level file locks a day.
    */
-  let pendingUsage: UsageSnapshot | undefined
+  let pendingUsage: { source: string; snapshot: UsageSnapshot } | undefined
   /** Most recent reading that carried numbers, and the source it belongs to. */
   let lastGoodUsage: { readonly source: string, readonly snapshot: UsageSnapshot } | undefined
 
@@ -256,9 +256,11 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     intervalMs: PUBLISH_MIN_INTERVAL_MS,
     clock: systemClock,
     publish: () => {
-      const snapshot = pendingUsage
-      if (snapshot === undefined) return
+      const pending = pendingUsage
+      if (pending === undefined) return
       pendingUsage = undefined
+      if (pending.source !== usageSource(current())) return
+      const snapshot = pending.snapshot
       const write = fieldWriterOf(ctx)
       if (write === undefined) return
       // Refusals are left to the next poll: this field is republished by the
@@ -325,7 +327,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     // finished. They differ when a failure kept the previous numbers, and the
     // page settles its refresh button on this one.
     snapshot = { ...snapshot, attemptedAt: new Date().toISOString() }
-    pendingUsage = snapshot
+    pendingUsage = { source: usageSource(config), snapshot }
     usageThrottle.request(options.force === true)
     ctx.logger.info(`llm-opendesign-go: quota ${usage.describe(snapshot)}`)
     return snapshot
@@ -753,7 +755,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
         credentialResolved: configured,
         triedRef,
         ...(lastError === undefined ? {} : { lastError }),
-        modelCount: listSeedModels(PROVIDER_ID).length,
+        modelCount: catalogForConfig(configForRoute())?.ids.length ?? 0,
         attachmentsMounted: attachments !== undefined,
         asOf: new Date().toISOString(),
       }
@@ -815,12 +817,19 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
         if (key === undefined) continue
         if (lastCatalog?.ref !== ref || lastCatalog.scope !== catalogScope(current()) || lastCatalog.key !== key) liveCatalog = undefined
         applyRoute(true, ref)
-        if (current().enabled) await publishCatalog(ref, key, check)
+        if (current().enabled) {
+          await publishCatalog(ref, key, check)
+          if (check === routeCheck) publishDiagnostics(true, ref)
+        }
         return
       }
       if (check === routeCheck) {
         liveCatalog = undefined
         lastCatalog = undefined
+        const scope = catalogScope(current())
+        const json = JSON.stringify({ scope, accountRef: anyRef, source: 'fallback', ids: [], imageIds: [], error: '当前账号无可用凭据' })
+        const write = fieldWriterOf(ctx)
+        if (write !== undefined) void catalogRetry.publish(() => ({ fingerprint: json, json }), value => check === routeCheck && scope === catalogScope(current()) ? write('catalogJson', value) : Promise.resolve(false))
         applyRoute(false, anyRef)
       }
     })()
@@ -839,7 +848,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   // settings change. Poll the existing in-memory config, not the network.
   const routeKey = (): string => {
     const c = current()
-    return JSON.stringify([c.enabled, c.baseURL, c.apiKeyEnv, c.autoSwitch, c.accounts, c.refreshNonce])
+    return JSON.stringify([c.enabled, catalogScope(c), c.refreshNonce])
   }
   ctx.effect(() => {
     let previous = routeKey()
