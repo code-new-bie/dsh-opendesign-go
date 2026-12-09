@@ -121,6 +121,9 @@ export interface CatalogSnapshot {
   readonly asOf: string | undefined
   /** Whether the ids came from the gateway or from the bundled list. */
   readonly source: CatalogSource
+  /** Non-secret configuration identity. Legacy snapshots have no scope. */
+  readonly scope?: string
+  readonly accountRef?: string
   /** Model ids in display order. Empty is a real answer, not a missing one. */
   readonly ids: readonly string[]
   /**
@@ -211,8 +214,10 @@ export function parseCatalog(raw: string | undefined): CatalogSnapshot | undefin
   return {
     asOf: typeof row.asOf === 'string' && row.asOf.length > 0 ? row.asOf : undefined,
     source,
-    ids: clean,
-    imageIds: images,
+    ...(typeof row.scope === 'string' ? { scope: row.scope } : {}),
+    ...(typeof row.accountRef === 'string' ? { accountRef: row.accountRef } : {}),
+    ids: [...new Set(clean)],
+    imageIds: [...new Set(images)],
     error: typeof row.error === 'string' && row.error.length > 0 ? row.error : undefined,
   }
 }
@@ -246,9 +251,27 @@ export function catalogRowsOf(snapshot: CatalogSnapshot | undefined): readonly C
  */
 export function isImageModel(id: string, outputModalities?: readonly string[]): boolean {
   if (outputModalities !== undefined && outputModalities.length > 0) {
-    return !outputModalities.includes('text')
+    return !outputModalities.includes('text') && outputModalities.includes('image')
   }
   return KNOWN_IMAGE_MODEL_IDS.includes(id)
+}
+
+/** Non-secret configuration identity; never contains API keys. */
+export function catalogScope(config: Pick<import('./config-contract.ts').OpenDesignConfig, 'apiKeyEnv' | 'baseURL' | 'autoSwitch' | 'accounts' | 'workspaceId'>): string {
+  return JSON.stringify([config.apiKeyEnv, config.baseURL, config.autoSwitch, config.workspaceId,
+    (config.accounts ?? []).map(a => [a.apiKeyEnv, a.workspaceId ?? ''])])
+}
+
+/** Do not advertise an old or different account's cached list. */
+export function catalogForConfig(config: import('./config-contract.ts').OpenDesignConfig | undefined): CatalogSnapshot | undefined {
+  if (config === undefined) return undefined
+  const snapshot = parseCatalog(config.catalogJson)
+  return snapshot?.scope === catalogScope(config) ? snapshot : undefined
+}
+
+/** Only text and image generation outputs have implemented routes. */
+export function isSupportedOutput(modalities: readonly string[] | undefined): boolean {
+  return modalities === undefined || modalities.length === 0 || modalities.includes('text') || modalities.includes('image')
 }
 
 /** Route this catalog belongs to. */
