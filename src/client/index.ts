@@ -25,16 +25,6 @@ import { updateCommands } from './update-controller.ts'
 import { OpenDesignSection } from './Section.tsx'
 import type { OpenDesignSectionInjected } from './Section.tsx'
 import { ComposerUsagePill } from './UsagePill.tsx'
-import { NativeModelsPanel } from './NativeModelsPanel.tsx'
-
-// Mirror the published optional footer contract without requiring a newer
-// ui-settings-models package at runtime on older compatible hosts.
-import type {} from '@deepseek-ai/dsh-client-ui-slots'
-declare module '@deepseek-ai/dsh-client-ui-slots' {
-  interface SlotMap {
-    'settings.models.footer': { kind: 'list'; scope: 'root'; owner: { children?: never } }
-  }
-}
 import type { ComposerUsageInjected } from './UsagePill.tsx'
 
 /**
@@ -93,22 +83,6 @@ export function apply(ctx: ClientContext): void {
       label: () => DISPLAY_NAME,
       inject: injected,
     }, OpenDesignSection)))
-    // Slots inject waits for its owner and withdraws on disposal. Older hosts
-    // lacking the footer keep the independent settings section above.
-    ready.effect(() => {
-      try {
-        return ready.slots.inject('settings.models.footer', () => ready.slots.register({
-          name: 'settings.models.footer',
-          id: `${PROFILE_ENTRY_ID}-models`,
-          order: 100,
-          label: () => DISPLAY_NAME,
-          inject: () => ({ form, execute: commands.execute, channelState: commands.state }),
-        }, NativeModelsPanel))
-      } catch (error: unknown) {
-        console.warn('llm-opendesign-go: native Models footer is unavailable', error)
-        return () => {}
-      }
-    })
     // Quota where it is spent: the composer's own tool row, before the submit
     // action. Same `form`, so the pill reads the reading the page already has
     // and needs no transport of its own. `order` leaves room for other plugins
