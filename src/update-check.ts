@@ -316,20 +316,20 @@ export function forkGitSpec(commit: string): string | undefined {
 }
 
 /** Reject unbuilt tags, wrong assets, prereleases, arbitrary URLs and floating refs. */
-export function parseForkRelease(raw: unknown): ForkRelease | undefined {
+export function parseForkRelease(raw: unknown, commit: string): ForkRelease | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
   const r = raw as Record<string, unknown>
   if (r.draft !== false || r.prerelease !== false || typeof r.tag_name !== 'string' ||
       !/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(r.tag_name) ||
-      typeof r.target_commitish !== 'string' || !Array.isArray(r.assets)) return undefined
+      !Array.isArray(r.assets)) return undefined
   const version = r.tag_name.slice(1)
-  const spec = forkGitSpec(r.target_commitish)
+  const spec = forkGitSpec(commit)
   if (!spec) return undefined
   const prefix = `${FORK_RELEASES_URL}/download/${r.tag_name}/`
   const archive = `${prefix}${PACKAGE_NAME}-${version}.tgz`
   const has = (name: string, url: string): boolean => r.assets instanceof Array && r.assets.some(a => a && a.name === name && a.browser_download_url === url && a.state === 'uploaded' && typeof a.size === 'number' && a.size > 0)
   if (!has(`${PACKAGE_NAME}-${version}.tgz`, archive) || !has('SHA256SUMS',prefix+'SHA256SUMS')) return undefined
-  return { version, commit:r.target_commitish, spec, archive }
+  return { version, commit, spec, archive }
 }
 
 export async function fetchForkInstallRelease(fetchImpl: typeof fetch = fetch): Promise<ForkRelease | undefined> {
@@ -339,7 +339,18 @@ export async function fetchForkInstallRelease(fetchImpl: typeof fetch = fetch): 
       redirect: 'error', signal: AbortSignal.timeout(15_000),
     })
     if (!response.ok) return undefined
-    return parseForkRelease(await response.json())
+    const raw = await response.json() as Record<string, unknown> | null
+    if (!raw || raw.draft !== false || raw.prerelease !== false || typeof raw.tag_name !== 'string' ||
+      !/^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u.test(raw.tag_name)) return undefined
+    const tag = raw.tag_name
+    const ref = await fetchImpl(`https://api.github.com/repos/${FORK_REPOSITORY}/git/ref/tags/${tag}`, {
+      headers: { accept: 'application/vnd.github+json', 'user-agent': PACKAGE_NAME },
+      redirect: 'error', signal: AbortSignal.timeout(15_000),
+    })
+    if (!ref.ok) return undefined
+    const target = await ref.json()
+    if (target?.ref !== 'refs/tags/' + tag || target?.object?.type !== 'commit' || typeof target.object.sha !== 'string') return undefined
+    return parseForkRelease(raw,target.object.sha)
   } catch { return undefined }
 }
 export async function fetchForkRelease(fetchImpl: typeof fetch = fetch): Promise<string | undefined> {
