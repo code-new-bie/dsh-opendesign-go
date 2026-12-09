@@ -281,54 +281,12 @@ export function OpenDesignSection({
           <ul className={styles.noticeList}>
             {routeProblem.causes.map((cause) => <li key={cause.text}>{cause.text}</li>)}
           </ul>
-          <div className={styles.noticeFoot}>最新状态见页面下方的「路由状态」。</div>
+          <div className={styles.noticeFoot}>详情见「高级 → 路由状态」。</div>
         </div>
       )}
 
       <div role="tabpanel" id={`${tabId}-panel-connection`} aria-labelledby={`${tabId}-connection`} hidden={tab !== 'connection'} className={styles.tabPanel}>
       <AccountsCard form={form} config={value} editable={editable} execute={execute} channelState={channelState} />
-      <Card
-        title="启用 OpenDesign Go"
-        description="关闭后，本插件提供的模型会从会话选择器中移除。"
-        actions={(
-          <Switch
-            checked={enabled}
-            disabled={!editable}
-            label="启用 OpenDesign Go"
-            onChange={toggle}
-          />
-        )}
-      >
-        <Row
-          label="在输入框旁显示额度"
-          hint="始终显示 5 小时与 7 天的剩余额度，点开可看每条窗口的明细与钱包余额。"
-        >
-          <Switch
-            checked={value?.composerUsage ?? true}
-            disabled={!editable}
-            label="在输入框旁显示额度"
-            onChange={(next) => { void form.set('composerUsage', next) }}
-          />
-        </Row>
-        <Row
-          label="接口协议"
-          hint="三条协议由同一网关提供、计费相同。Chat Completions 与 Anthropic 都返回模型自己的完整思维链；Responses 只返回被改写的摘要，且预算紧张时空回答略多。"
-        >
-          <div className={styles.protocolPicker}>
-            {PROTOCOL_IDS.map((id) => (
-              <Button
-                key={id}
-                variant={(value?.protocol ?? 'chat') === id ? 'primary' : 'ghost'}
-                disabled={!editable}
-                onClick={() => { pickProtocol(id) }}
-              >
-                {PROTOCOL_LABELS[id]}
-              </Button>
-            ))}
-          </div>
-        </Row>
-      </Card>
-
       <Card
         title="额度来源"
         description="决定 5 小时 / 7 天额度从哪里读取。"
@@ -410,6 +368,38 @@ export function OpenDesignSection({
         )}
         <span className={styles.versionFoot}>更新通道：{updateState()}</span>
       </div>
+
+      <Card title="推理与显示" description="全局默认设置">
+        <Row
+          label="在输入框旁显示额度"
+          hint="始终显示 5 小时与 7 天的剩余额度，点开可看每条窗口的明细与钱包余额。"
+        >
+          <Switch
+            checked={value?.composerUsage ?? true}
+            disabled={!editable}
+            label="在输入框旁显示额度"
+            onChange={(next) => { void form.set('composerUsage', next) }}
+          />
+        </Row>
+        <Row
+          label="接口协议"
+          hint="三种协议由同一网关提供。模型实际兼容性与返回格式可能不同。"
+        >
+          <div className={styles.protocolPicker}>
+            {PROTOCOL_IDS.map((id) => (
+              <Button
+                key={id}
+                variant={(value?.protocol ?? 'chat') === id ? 'primary' : 'ghost'}
+                disabled={!editable}
+                onClick={() => { pickProtocol(id) }}
+              >
+                {PROTOCOL_LABELS[id]}
+              </Button>
+            ))}
+          </div>
+        </Row>
+      </Card>
+
 
       <Card
         title="路由状态"
