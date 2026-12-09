@@ -13,7 +13,7 @@
  *
  * @module dsh-opendesign-go/client/Section
  */
-import { useMemo, useState, useEffect, useSyncExternalStore } from 'react'
+import { useId, useMemo, useState, useEffect, useSyncExternalStore } from 'react'
 import type { ReactElement } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { PROFILE_ENTRY_ID, PROTOCOL_IDS, PROTOCOL_LABELS } from '../config-contract.ts'
@@ -67,6 +67,10 @@ export function OpenDesignSection({
   installFromGithub,
   updateState,
 }: OpenDesignSectionInjected): ReactElement {
+  const tabs = [{ id: 'overview', label: '概览' }, { id: 'models', label: '模型' }, { id: 'connection', label: '连接与账号' }, { id: 'advanced', label: '高级' }] as const
+  type Tab = typeof tabs[number]['id']
+  const [tab, setTab] = useState<Tab>('overview')
+  const tabId = useId()
   const snapshot = useSyncExternalStore(
     (listener) => form.subscribe(listener),
     () => form.getSnapshot(),
@@ -217,37 +221,29 @@ export function OpenDesignSection({
     <div className={cx(tokens.scope, styles.page)}>
       <header className={styles.header}>
         <h1 className={styles.title}>OpenDesign Go</h1>
-        <p className={styles.subtitle}>选择会话中显示的 OpenDesign Go 模型，并调整其设置。</p>
+        <p className={styles.subtitle}>管理订阅、模型与连接</p>
       </header>
 
-      <div className={cx(
-        styles.versionBar,
-        versionState === 'outdated' && styles.versionBarAlert,
-        versionState === 'unknown' && styles.versionBarQuiet,
-      )}>
-        <span className={styles.versionNumber}>本机 {versionLine.current}</span>
-        <span className={styles.footerSep}>·</span>
-        <span>GitHub {versionLine.github === undefined ? '未知' : `v${versionLine.github}`}</span>
-        <span className={styles.footerSep}>·</span>
-        <span>Fork 独立更新 · npm 已禁用</span>
-        <span className={styles.footerSep}>·</span>
-        <span className={styles.versionState}>
-          {versionState === 'outdated'
-            ? '有新版本'
-            : versionState === 'current' ? '已是最新' : '无法检查更新'}
-        </span>
-        <a className={styles.link} href={FORK_RELEASES_URL} target="_blank" rel="noreferrer noopener">查看 Fork 发布</a>
-        {versionLine.stale && versionLine.writtenBy !== undefined && (
-          <span className={styles.versionFoot}>
-            快照由 {versionLine.writtenBy} 写入，远端数字暂不可用
-          </span>
-        )}
-        {checkedAgo !== undefined && (
-          <span className={checkedStale ? styles.versionFootWarn : styles.versionFoot}>
-            上次检查：{checkedAgo}
-          </span>
-        )}
-        <span className={styles.versionFoot}>更新通道：{updateState()}</span>
+      <div className={styles.dashboardHeader}>
+        <div className={styles.dashboardIdentity}>
+          <span className={styles.subtitle}>当前账号</span>
+          <strong>{value?.accounts?.find(a => a.apiKeyEnv === value.apiKeyEnv)?.name ?? value?.apiKeyEnv ?? '未配置'}</strong>
+        </div>
+        <Badge tone={enabled && routeState?.registered ? 'ok' : 'warn'}>{!enabled ? '已停用' : routeState?.registered ? '已连接' : '待验证'}</Badge>
+        <Switch checked={enabled} disabled={!editable} label="启用 OpenDesign Go" onChange={toggle} />
+      </div>
+      <div role="tablist" aria-label="OpenDesign 设置" className={styles.tabs}>
+        {tabs.map((item, index) => (
+          <button key={item.id} type="button" role="tab" id={`${tabId}-${item.id}`} aria-controls={`${tabId}-panel-${item.id}`} aria-selected={tab === item.id}
+            tabIndex={tab === item.id ? 0 : -1} className={cx(styles.tab, tab === item.id && styles.tabActive)} onClick={() => setTab(item.id)}
+            onKeyDown={event => {
+              const target = event.key === 'ArrowRight' ? (index + 1) % tabs.length : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : undefined
+              if (target === undefined) return
+              event.preventDefault()
+              const next = tabs[target]
+              if (next !== undefined) { setTab(next.id); document.getElementById(`${tabId}-${next.id}`)?.focus() }
+            }}>{item.label}</button>
+        ))}
       </div>
 
       {snapshot.status === 'loading' && (
@@ -289,6 +285,8 @@ export function OpenDesignSection({
         </div>
       )}
 
+      <div role="tabpanel" id={`${tabId}-panel-connection`} aria-labelledby={`${tabId}-connection`} hidden={tab !== 'connection'} className={styles.tabPanel}>
+      <AccountsCard form={form} config={value} editable={editable} execute={execute} channelState={channelState} />
       <Card
         title="启用 OpenDesign Go"
         description="关闭后，本插件提供的模型会从会话选择器中移除。"
@@ -331,30 +329,6 @@ export function OpenDesignSection({
         </Row>
       </Card>
 
-      <AccountsCard form={form} config={value} editable={editable} execute={execute} channelState={channelState} />
-
-      <EntitlementCard form={form} config={value} editable={editable} />
-      <ModelsCard form={form} config={value} editable={editable} />
-
-      <QuotaCard
-        snapshot={usage}
-        loading={false}
-        ledgerCostUsd={report?.costUsd}
-        onRefresh={editable ? refreshQuota : undefined}
-        refreshing={refreshing}
-      />
-
-      <BillingCard
-        snapshot={usage}
-        plan={plan}
-        measuredUsd={report?.costUsd}
-        baseline={baseline}
-        onAlign={usage === undefined ? undefined : align}
-        editable={editable}
-      />
-
-      <UsageCard report={report} />
-
       <Card
         title="额度来源"
         description="决定 5 小时 / 7 天额度从哪里读取。"
@@ -378,6 +352,64 @@ export function OpenDesignSection({
           </p>
         )}
       </Card>
+
+      </div>
+      <div role="tabpanel" id={`${tabId}-panel-models`} aria-labelledby={`${tabId}-models`} hidden={tab !== 'models'} className={styles.tabPanel}>
+      <EntitlementCard form={form} config={value} editable={editable} />
+      <ModelsCard form={form} config={value} editable={editable} />
+
+      </div>
+      <div role="tabpanel" id={`${tabId}-panel-overview`} aria-labelledby={`${tabId}-overview`} hidden={tab !== 'overview'} className={styles.tabPanel}>
+      <QuotaCard
+        snapshot={usage}
+        loading={false}
+        ledgerCostUsd={report?.costUsd}
+        onRefresh={editable ? refreshQuota : undefined}
+        refreshing={refreshing}
+      />
+
+      <BillingCard
+        snapshot={usage}
+        plan={plan}
+        measuredUsd={report?.costUsd}
+        baseline={baseline}
+        onAlign={usage === undefined ? undefined : align}
+        editable={editable}
+      />
+
+      <UsageCard report={report} />
+
+      </div>
+      <div role="tabpanel" id={`${tabId}-panel-advanced`} aria-labelledby={`${tabId}-advanced`} hidden={tab !== 'advanced'} className={styles.tabPanel}>
+      <div className={cx(
+        styles.versionBar,
+        versionState === 'outdated' && styles.versionBarAlert,
+        versionState === 'unknown' && styles.versionBarQuiet,
+      )}>
+        <span className={styles.versionNumber}>本机 {versionLine.current}</span>
+        <span className={styles.footerSep}>·</span>
+        <span>GitHub {versionLine.github === undefined ? '未知' : `v${versionLine.github}`}</span>
+        <span className={styles.footerSep}>·</span>
+        <span>Fork 独立更新 · npm 已禁用</span>
+        <span className={styles.footerSep}>·</span>
+        <span className={styles.versionState}>
+          {versionState === 'outdated'
+            ? '有新版本'
+            : versionState === 'current' ? '已是最新' : '无法检查更新'}
+        </span>
+        <a className={styles.link} href={FORK_RELEASES_URL} target="_blank" rel="noreferrer noopener">查看 Fork 发布</a>
+        {versionLine.stale && versionLine.writtenBy !== undefined && (
+          <span className={styles.versionFoot}>
+            快照由 {versionLine.writtenBy} 写入，远端数字暂不可用
+          </span>
+        )}
+        {checkedAgo !== undefined && (
+          <span className={checkedStale ? styles.versionFootWarn : styles.versionFoot}>
+            上次检查：{checkedAgo}
+          </span>
+        )}
+        <span className={styles.versionFoot}>更新通道：{updateState()}</span>
+      </div>
 
       <Card
         title="路由状态"
@@ -425,6 +457,7 @@ export function OpenDesignSection({
         <a className={styles.link} href="https://github.com/code-new-bie/dsh-opendesign-go/issues" target="_blank" rel="noreferrer noopener">
           反馈问题
         </a>
+      </div>
       </div>
     </div>
   )
