@@ -85,7 +85,11 @@ export function OpenDesignSection({
   // Local accounting: produced by this plugin's own adapter, so it needs no
   // console session and is the primary usage surface.
   const report = useMemo(() => parseReport(value?.reportJson), [value?.reportJson])
-  const routeState = useMemo(() => parseRouteDiagnostics(value?.diagnosticsJson), [value?.diagnosticsJson])
+  const cachedRouteState = useMemo(() => parseRouteDiagnostics(value?.diagnosticsJson), [value?.diagnosticsJson])
+  const staleRouteState = cachedRouteState !== undefined && value !== undefined && (
+    cachedRouteState.enabled !== enabled || (value.autoSwitch !== true && cachedRouteState.triedRef !== value.apiKeyEnv)
+  )
+  const routeState = staleRouteState ? undefined : cachedRouteState
   // Plan row: the advertised allowance is a default, so an operator override
   // wins. `plan` stays undefined for a tier this build does not know, and the
   // billing card then omits that row rather than inventing a cap.
@@ -383,7 +387,7 @@ export function OpenDesignSection({
           : routeState.registered ? <Badge tone="ok">已注册</Badge> : <Badge tone="warn">未注册</Badge>}
       >
         {routeState === undefined ? (
-          <p className={styles.routeLine}>宿主尚未上报路由状态。重启后若仍为空，说明插件未完成激活。</p>
+          <p className={styles.routeLine}>{staleRouteState ? '旧路由诊断与当前开关或账号不一致，等待宿主重新上报；请刷新模型或完整重启 DSH。' : '宿主尚未上报路由状态。重启后若仍为空，说明插件未完成激活。'}</p>
         ) : (
           <>
             <p className={styles.routeLine}>
