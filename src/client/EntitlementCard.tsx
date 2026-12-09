@@ -3,7 +3,8 @@ import type { ReactElement } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { OpenDesignConfig } from '../config-contract.ts'
 import { catalogForConfig } from '../catalog.ts'
-import { confirmedModels, entitlementScope, makeConfirmation, parseConfirmedIds, permitsModel, strictEntitlements } from '../entitlement.ts'
+import { PLAN_CATALOG_DATE, PLAN_CATALOG_URL } from '../subscription-models.ts'
+import { confirmedModels, entitlementScope, makePlanConfirmation, makeConfirmation, parseConfirmedIds, permitsModel, strictEntitlements } from '../entitlement.ts'
 import { Button, Card, Hint, Input } from './ui/primitives.tsx'
 
 /** Edit only the non-secret, operator-confirmed list. No model probe or paid request. */
@@ -32,7 +33,7 @@ export function EntitlementCard({ form, config, editable }: {
       .then(accepted => {
         if (accepted === false) { setNotice('宿主拒绝了修改'); return }
         setEditing(false)
-        setNotice(raw === '' ? '已恢复网关目录模式' : '已保存工作空间确认名单')
+        setNotice(raw === '' ? '已恢复网关目录模式' : '已保存模型筛选规则')
       })
       .catch((error: unknown) => setNotice(String(error)))
       .finally(() => setBusy(false))
@@ -48,7 +49,7 @@ export function EntitlementCard({ form, config, editable }: {
   }
   return (
     <Card title="套餐模型确认"
-      description="将 OpenDesign 控制台当前工作空间的实际套餐模型 ID 填入。确认名单不是服务端签发的权限证明；仅限制本插件的模型选择和推理请求。"
+      description="选择当前实际订阅档位，按官网公布的名单自动与网关目录取交集；也可手动确认控制台模型。此处不会验证订阅购买状态。"
       actions={<Button disabled={!editable || busy || scope === undefined} onClick={() => {
         setDraftScope(scope)
         setDraft(confirmed?.ids.join('\n') ?? '')
@@ -56,8 +57,16 @@ export function EntitlementCard({ form, config, editable }: {
         setNotice('')
       }}>{editing ? '取消' : '填写确认名单'}</Button>}>
       <Hint>{strict ? '严格模式：仅允许确认名单与当前账号成功获取的网关目录交集；不自动切换其他账号。' : '网关目录模式：目录可见不代表套餐内或免费可用。'}</Hint>
+      <Hint>官方名单版本：{PLAN_CATALOG_DATE} · <a href={PLAN_CATALOG_URL} target="_blank" rel="noreferrer">查看套餐</a>。请按真实订阅选择；不会自动升级或充值。</Hint>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        {(['go', 'plus', 'pro', 'max'] as const).map(tier => (
+          <Button key={tier} variant={confirmed?.tier === tier ? 'primary' : 'ghost'} disabled={!editable || busy || config === undefined} onClick={() => {
+            if (config !== undefined) write(JSON.stringify(makePlanConfirmation(config, tier)))
+          }}>{tier === 'go' ? 'Go' : `Go ${tier[0]?.toUpperCase()}${tier.slice(1)}`}</Button>
+        ))}
+      </div>
       {scope === undefined && <>
-        <Hint>需先填写当前 API Key 对应的工作空间 ID（可在 OpenDesign 控制台查到）。</Hint>
+        <Hint>官网套餐筛选无需填写工作空间 ID；若要手动确认控制台名单，请先填写工作空间 ID。</Hint>
         <Input value={workspaceDraft} onChange={setWorkspaceDraft} placeholder="工作空间 ID" />
         <Button disabled={!editable || busy || !workspaceDraft.trim()} onClick={() => {
           if (config === undefined) return
