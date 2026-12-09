@@ -842,7 +842,9 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
         if (lastCatalog?.ref !== ref || lastCatalog.scope !== catalogScope(current()) || lastCatalog.key !== key) liveCatalog = undefined
         applyRoute(true, ref)
         announceModelChanges()
-        if (current().enabled && registration !== undefined) {
+        // Discovery is useful even if registration failed: show the real
+        // directory and the separate registration error instead of an empty UI.
+        if (current().enabled) {
           await publishCatalog(ref, key, check)
           if (check === routeCheck && requestedScope === catalogScope(current())) publishDiagnostics(true, ref)
         }
@@ -865,7 +867,8 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
           applyRoute(false, anyRef)
           return
         }
-        ctx.logger.error(`llm-opendesign-go: credential resolution failed; keeping the previous route state (${String(error)})`)
+        ctx.logger.error('llm-opendesign-go: credential resolution failed')
+        publishDiagnostics(false, anyRef, '凭据解析异常，请检查宿主日志')
       })
   }
 
@@ -917,6 +920,9 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     })
     syncRoute()
   })
+  // An environment-backed key can be available before the credentials service
+  // mounts. Start immediately; a later injection supersedes this generation.
+  if (injectedResolver === undefined) syncRoute()
 }
 
 /** Re-exported so composition patches can list the seed without importing internals. */
