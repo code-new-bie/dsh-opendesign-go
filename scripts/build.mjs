@@ -59,6 +59,17 @@ await build({
   logLevel: 'warning',
 })
 
+for (const [entry, output] of [['typert.ts', 'typert.js'], ['browser-remote.ts', 'remote.js']]) {
+  await build({
+    entryPoints: [join(root, 'src', entry)],
+    outfile: join(outDir, output),
+    bundle: true, format: 'esm', platform: 'neutral', target: 'es2022',
+    external: [...external, 'zod'], logLevel: 'warning',
+  })
+}
+// The browser must carry its own compiler-independent remote-info codec.
+// Other host SDK packages stay shared, just as in the previous client build.
+const clientExternal = [...Object.keys(pkg.peerDependencies).filter(id => id !== '@deepseek-ai/dsh-typert-protocol'), 'react/jsx-runtime']
 const clientEntry = join(root, 'src', 'client', 'index.ts')
 if (existsSync(clientEntry)) {
   // The shell injects client plugins as plain scripts and supplies its own
@@ -72,7 +83,7 @@ if (existsSync(clientEntry)) {
     platform: 'browser',
     target: 'es2022',
     jsx: 'automatic',
-    external,
+    external: clientExternal,
     sourcemap: false,
     logLevel: 'warning',
     write: false,
