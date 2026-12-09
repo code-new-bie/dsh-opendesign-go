@@ -97,6 +97,7 @@ describe('updateBundleOutcome', () => {
       to: '0.1.14',
       step: 'install',
       result: { application: 'failed', error: { diagnostic: 'pnpm exited 1' } },
+      restore: { application: 'applied' },
     })).toEqual({ ok: false, message: '更新到 0.1.14 失败，已恢复 0.1.13：pnpm exited 1' })
   })
 })
@@ -110,6 +111,7 @@ describe('updateBundleOutcome', () => {
  * locally, because the compiler accepts the short call.
  */
 const DECLARED: Readonly<Record<string, number>> = {
+  listBundles: 0,
   listVersions: 2,
   updateBundle: 3,
   removeBundle: 1,
@@ -145,10 +147,11 @@ function fakeManager(overrides: Partial<Record<string, (...args: unknown[]) => u
 } {
   const calls: { method: string, args: unknown[] }[] = []
   const answers: Record<string, (...args: unknown[]) => unknown> = {
+    listBundles: () => ok([{name:'dsh-opendesign-go',version:'0.1.29',source:'github:code-new-bie/dsh-opendesign-go#'+'b'.repeat(40),update:'git'}]),
     listVersions: () => ok(LISTING),
     updateBundle: () => ok({
-      from: '0.1.20',
-      to: '0.1.21',
+      from: '0.1.29',
+      to: '0.1.31',
       step: 'install',
       result: { application: 'applied' },
     }),
@@ -201,16 +204,34 @@ function fakeContext(manager: unknown): ClientContext {
 }
 
 describe('fork update channel', () => {
-  it('never calls the plugin manager for npm or automatic GitHub installation', async () => {
+  const tag='v0.1.31', commit='a'.repeat(40)
+  const asset=(name:string)=>({name,browser_download_url:'https://github.com/code-new-bie/dsh-opendesign-go/releases/download/'+tag+'/'+name,state:'uploaded',size:100})
+  const fetcher=(async(url:string)=>({ok:true,json:async()=>url.endsWith('/latest')?{draft:false,prerelease:false,tag_name:tag,assets:[asset('dsh-opendesign-go-0.1.31.tgz'),asset('SHA256SUMS')]}:{ref:'refs/tags/'+tag,object:{type:'commit',sha:commit}}})) as unknown as typeof fetch
+  it('uses native replacement with exact spec and never removes or invokes npm itself', async () => {
     const { manager, calls } = fakeManager()
-    const commands = updateCommands(fakeContext(manager))
+    const commands = updateCommands(fakeContext(manager),fetcher)
     await commands.ready
-    const npm = await commands.updateFromNpm('0.1.25')
-    const github = await commands.installFromGithub('0.1.25')
-    expect(npm.ok).toBe(false)
-    expect(github.ok).toBe(false)
-    expect(npm.message).toContain('Fork')
-    expect(commands.state()).toBe('Fork 手动安装')
-    expect(calls).toEqual([])
+    expect((await commands.updateFromNpm('0.1.31')).ok).toBe(false)
+    expect((await commands.installFromGithub('0.1.31')).ok).toBe(true)
+    expect(calls).toEqual([{method:'listBundles',args:[]},{method:'updateBundle',args:['dsh-opendesign-go','0.1.31',{spec:'git+https://github.com/code-new-bie/dsh-opendesign-go.git#'+commit}]}])
+  })
+  it('does not mutate local, registry, upstream or unsupported-host installations',async()=>{
+    for(const row of [
+      {source:'file:/old.tgz',update:undefined},
+      {source:'dsh-opendesign-go@0.1.29',update:'registry'},
+      {source:'github:EliteOtaku/dsh-opendesign-go#'+'b'.repeat(40),update:'git'},
+      {source:'github:code-new-bie/dsh-opendesign-go#main',update:'git'},
+      {source:'github:code-new-bie/dsh-opendesign-go#'+'b'.repeat(40),update:undefined},
+    ]){
+      const {manager,calls}=fakeManager({listBundles:()=>ok([{name:'dsh-opendesign-go',version:'0.1.29',...row}])})
+      const commands=updateCommands(fakeContext(manager),fetcher)
+      await commands.ready
+      expect((await commands.installFromGithub('0.1.31')).ok).toBe(false)
+      expect(calls.map(c=>c.method)).toEqual(['listBundles'])
+    }
+  })
+  it('never claims restoration without the host result',()=>{
+    expect(updateBundleOutcome({from:'0.1.29',to:'0.1.31',step:'install',result:{application:'failed'}}).message).toContain('未确认旧版恢复')
+    expect(changeOutcome({}).ok).toBe(false)
   })
 })
