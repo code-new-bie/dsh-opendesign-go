@@ -9,7 +9,7 @@ import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 const endpoint = 'https://amr-link.open-design.ai/v1'
 const base = { apiKeyEnv: BROWSER_LOGIN_REF, baseURL: endpoint, workspaceId: 'workspace-a', accounts: [] } as unknown as OpenDesignConfig
 const pair = { controlKey: 'control-test', runtimeKey: 'runtime-test' }
-const grant = { ...pair, workspaceId: 'workspace-a', memberId: 'member-a' }
+const grant = { ...pair, workspaceId: 'workspace-a', memberId: 'member-a', binding: 'binding-a' }
 const saved = { kind: 'grant' as const, payload: { kind: 'device', ...grant } }
 const link = 'https://open-design.ai/cloud/cli/activate?deviceId=device-a&userCode=ABCD-1234'
 
@@ -43,7 +43,7 @@ describe('browser device login', () => {
   })
   it('sends the control key only to the official workspace endpoint and checks member identity', async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({activeWorkspaceId:'workspace-a',workspaceMemberId:'member-a',memberStatus:'active'})))
-    await expect(verifyDeviceWorkspace(pair,new AbortController().signal,fetcher as unknown as typeof fetch)).resolves.toEqual(grant)
+    await expect(verifyDeviceWorkspace(pair,new AbortController().signal,fetcher as unknown as typeof fetch)).resolves.toEqual({...grant,binding:expect.any(String)})
     expect(fetcher).toHaveBeenCalledWith('https://amr-api.open-design.ai/api/v1/workspaces/current',expect.objectContaining({redirect:'error',headers:{authorization:'Bearer control-test',accept:'application/json'}}))
     const invalid = async () => new Response(JSON.stringify({activeWorkspaceId:'workspace-a',workspaceId:'workspace-b',workspaceMemberId:'member-a'}))
     await expect(verifyDeviceWorkspace(pair,new AbortController().signal,invalid as typeof fetch)).rejects.toThrow()
