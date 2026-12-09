@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fetchGatewayModels } from '../src/catalog-fetch.ts'
+import { fetchGatewayModels, readGatewayModels } from '../src/catalog-fetch.ts'
 
 /** A fetch double returning one canned JSON body. */
 function respondWith(body: unknown, ok = true): typeof fetch {
@@ -99,5 +99,20 @@ describe('fetchGatewayModels', () => {
 
     await fetchGatewayModels('https://amr-link.open-design.ai/v1/', 'k', recording)
     expect(calls[0]).toBe('https://amr-link.open-design.ai/v1/models')
+  })
+})
+
+describe('readGatewayModels', () => {
+  it('distinguishes credential rejection from temporary HTTP failures', async () => {
+    for (const status of [401, 403, 503]) {
+      const fetchImpl = (async () => ({ ok: false, status })) as unknown as typeof fetch
+      await expect(readGatewayModels(BASE, 'key', fetchImpl)).resolves.toEqual({ ok: false, status, reason: status === 503 ? 'http' : 'auth' })
+    }
+  })
+  it('reports malformed JSON and network errors separately', async () => {
+    const invalid = (async () => ({ ok: true, json: async () => { throw new SyntaxError('bad JSON') } })) as unknown as typeof fetch
+    const offline = (async () => { throw new Error('offline') }) as unknown as typeof fetch
+    await expect(readGatewayModels(BASE, 'key', invalid)).resolves.toEqual({ ok: false, reason: 'invalid' })
+    await expect(readGatewayModels(BASE, 'key', offline)).resolves.toEqual({ ok: false, reason: 'network' })
   })
 })
