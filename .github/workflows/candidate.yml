@@ -3,7 +3,9 @@ name: Subscription discovery candidate
 on:
   push:
     branches:
-      - fix/subscription-model-discovery
+      - main
+      - 'feat/**'
+      - 'fix/**'
   pull_request:
     branches:
       - main
