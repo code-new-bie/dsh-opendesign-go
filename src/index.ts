@@ -20,6 +20,8 @@ import type { CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import { BROWSER_LOGIN_REF, browserAccount, workspaceFor } from './browser-account.ts'
 import { BROWSER_GRANT_KEY, browserGrantFor } from './browser-grant.ts'
 import { BrowserLoginService } from './browser-login-service.ts'
+import { readModelCoverage } from './billing-preflight.ts'
+import { coverageFresh } from './model-coverage.ts'
 import { LlmError, assertUsableApiKey } from '@deepseek-ai/dsh-llm'
 import type { AdapterRegistrationHandle } from '@deepseek-ai/dsh-llm'
 import { OpenDesignAdapter } from './adapter.ts'
@@ -394,6 +396,8 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
    */
   let lastCatalog: { ref: string, scope: string, key: string, asOf: string, ids: string[], imageIds: string[], metadata: Record<string, GatewayModelMetadata> } | undefined
   let liveCatalog: { scope: string, json: string } | undefined
+  let coverageAbort: AbortController | undefined
+  ctx.effect(() => () => coverageAbort?.abort())
   const configForRoute = (): OpenDesignConfig => {
     const c = current()
     return { ...c, catalogJson: liveCatalog?.scope === catalogScope(c) ? liveCatalog.json : '{"source":"fallback","ids":[],"imageIds":[]}' }
@@ -423,6 +427,21 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
           .filter((entry) => isImageModel(entry.id, entry.outputModalities))
           .map((entry) => entry.id),
       }
+    // A successful directory is published with its actual identity-bound coverage.
+    // Never restore coverage from a fallback directory or from a prior grant.
+    let coverage: Awaited<ReturnType<typeof readModelCoverage>> | undefined
+    if (entries !== undefined && ref === BROWSER_LOGIN_REF) {
+      const grant = await browserGrantFor(browserStore, config)
+      if (check !== routeCheck || scope !== catalogScope(current()) || !current().enabled) return
+      if (grant?.runtimeKey === key) {
+        const controller = new AbortController()
+        coverageAbort?.abort()
+        coverageAbort = controller
+        coverage = await readModelCoverage(grant, split.ids, controller.signal)
+        const after = await browserGrantFor(browserStore, current())
+        if (controller.signal.aborted || after?.binding !== grant.binding || check !== routeCheck || scope !== catalogScope(current()) || !current().enabled) return
+      }
+    }
     if (entries !== undefined) lastCatalog = { ref, scope, key, asOf, ...split }
     else if (previous === undefined) lastCatalog = undefined
     const payload = entries === undefined
@@ -433,7 +452,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
         ...split,
         error: result.ok ? '目录读取失败' : (result.reason === 'auth' ? `模型目录鉴权失败（HTTP ${result.status}）` : result.reason === 'http' ? `模型目录请求失败（HTTP ${result.status}）` : result.reason === 'invalid' ? '模型目录响应格式不兼容' : '模型目录网络连接失败或超时') + (previous === undefined ? '，暂无已确认模型' : '，显示本次运行中同一凭据的上次目录'),
       }
-      : { asOf, scope, accountRef: ref, source: 'gateway', ...split }
+      : { asOf, scope, accountRef: ref, source: 'gateway', ...split, ...(coverage === undefined ? {} : { coverage }) }
     ctx.logger.info(
       `llm-opendesign-go: catalog ${payload.source} (${split.ids.length} models, ${split.imageIds.length} image)${result.ok ? '' : ` reason=${result.reason} status=${result.status ?? 'n/a'}`}`,
     )
@@ -649,8 +668,17 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
    * @returns the usable key, or undefined when nothing is configured for it.
    */
   let injectedResolver: ((ref: string) => Promise<string | undefined>) | undefined
-  const resolveApiKey = async (ref: string, requestConfig: OpenDesignConfig = current()): Promise<string | undefined> => {
-    if (ref === BROWSER_LOGIN_REF) return (await browserGrantFor(browserStore, requestConfig))?.runtimeKey
+  const resolveApiKey = async (ref: string, requestConfig?: OpenDesignConfig): Promise<string | undefined> => {
+    const captured = requestConfig ?? current()
+    if (ref === BROWSER_LOGIN_REF) {
+      const grant = await browserGrantFor(browserStore, captured)
+      // A request snapshot must not borrow a newer grant. Discovery resolves without a snapshot.
+      if (requestConfig !== undefined) {
+        const coverage = catalogForConfig(captured)?.coverage
+        if (!coverageFresh(coverage) || coverage.binding !== grant?.binding) return undefined
+      }
+      return grant?.runtimeKey
+    }
     if (injectedResolver !== undefined) return injectedResolver(ref)
     const credentials = ctx.get('credentials')
     const hit = credentials !== undefined
@@ -670,7 +698,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     if (registration === undefined) { announcedModels = ''; return }
     const c = configForRoute()
     const catalog = catalogForConfig(c)
-    const fingerprint = JSON.stringify([catalog?.source, catalog?.accountRef, catalog?.ids, catalog?.imageIds, catalog?.metadata, c.modelParamsJson, c.enabledModelsJson, c.verifiedModelsJson])
+    const fingerprint = JSON.stringify([catalog?.source, catalog?.accountRef, catalog?.ids, catalog?.imageIds, catalog?.metadata, catalog?.coverage?.models, catalog?.coverage?.tier, coverageFresh(catalog?.coverage), c.modelParamsJson, c.enabledModelsJson, c.verifiedModelsJson])
     if (fingerprint === announcedModels) return
     try {
       if (typeof registration.replace === 'function') registration.replace([PROVIDER_ID])
@@ -838,6 +866,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   const syncRoute = (
     resolve: (ref: string, config?: OpenDesignConfig) => Promise<string | undefined> = resolveApiKey,
   ): void => {
+    coverageAbort?.abort()
     const check = ++routeCheck
     catalogRetry.dispose()
     // The route's presence follows the selected account: with auto-switch on,
@@ -851,7 +880,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     void (async () => {
       for (const ref of refs) {
         let key: string | undefined
-        try { key = await resolve(ref, config) } catch (error) {
+        try { key = await resolve(ref) } catch (error) {
           if (!(error instanceof LlmError) || error.code !== 'INVALID_CREDENTIAL') throw error
         }
         if (check !== routeCheck || requestedScope !== catalogScope(current())) return
