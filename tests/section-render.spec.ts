@@ -13,6 +13,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { OpenDesignSection } from '../src/client/Section.tsx'
 import type { OpenDesignConfig } from '../src/config-contract.ts'
+import { FORK_REPOSITORY } from '../src/update-check.ts'
 import { catalogScope } from '../src/catalog.ts'
 import { PLUGIN_VERSION } from '../src/config-contract.ts'
 import type { ConfigForm } from '../src/client/form.ts'
@@ -107,7 +108,7 @@ function render(value: OpenDesignConfig, overrides: { status?: string, writable?
 function withSnapshot(snapshot: Record<string, unknown>): OpenDesignConfig {
   return {
     ...BASE,
-    updateJson: JSON.stringify({ current: CURRENT, ...snapshot }),
+    updateJson: JSON.stringify({ current: CURRENT, repository: FORK_REPOSITORY, ...snapshot }),
   } as unknown as OpenDesignConfig
 }
 
@@ -189,22 +190,20 @@ describe('settings section', () => {
     const html = render(withSnapshot({ npm: OLDER, github: CURRENT, checkedAt: new Date().toISOString() }))
     expect(html).toContain(`本机 ${CURRENT}`)
     expect(html).toContain(`GitHub v${CURRENT}`)
-    expect(html).toContain(`npm ${OLDER}`)
+    expect(html).toContain('npm 已禁用')
     expect(html).toContain('已是最新')
     expect(html).not.toContain('一键更新')
     expect(html).not.toContain('从 GitHub 装')
   })
 
-  it('offers only the route that actually has a newer version', () => {
-    // The registry answered without an update, the tag did: a GitHub button and
-    // no npm button, because there is nothing for npm to install.
+  it('offers only a link to a verified fork release, never an upstream update', () => {
     const githubOnly = render(withSnapshot({ npm: CURRENT, github: NEWER }))
     expect(githubOnly).toContain('有新版本')
-    expect(githubOnly).toContain('从 GitHub 装')
+    expect(githubOnly).toContain('查看 Fork 发布')
     expect(githubOnly).not.toContain('一键更新')
-
     const npmOnly = render(withSnapshot({ npm: NEWER, github: CURRENT }))
-    expect(npmOnly).toContain('一键更新')
+    expect(npmOnly).toContain('已是最新')
+    expect(npmOnly).not.toContain('一键更新')
     expect(npmOnly).not.toContain('从 GitHub 装')
   })
 
@@ -213,7 +212,7 @@ describe('settings section', () => {
     // would be a silent lie, and the user would stop looking for updates.
     const html = render(withSnapshot({}))
     expect(html).toContain('无法检查更新')
-    expect(html).toContain('npm 未知')
+    expect(html).toContain('npm 已禁用')
     expect(html).toContain('GitHub 未知')
   })
 
