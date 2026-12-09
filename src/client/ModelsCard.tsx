@@ -31,6 +31,7 @@ import {
 } from '../model-params.ts'
 import { usableInputTokens } from '../output-budget.ts'
 import { subscriptionModelOf } from '../subscription-models.ts'
+import { permitsModel, strictEntitlements } from '../entitlement.ts'
 import { Button, Card, Field, Input, Switch, cx } from './ui/primitives.tsx'
 import styles from './ModelsCard.module.css'
 
@@ -191,16 +192,19 @@ export function ModelsCard({ form, config, editable }: {
           const context = resolved.contextWindow
           const max = resolved.maxTokens
           const isEditing = editing === model.id
-          const on = isModelEnabled(model.id, enabled)
+          const permitted = config !== undefined && permitsModel(config, model.id)
+          const strict = config !== undefined && strictEntitlements(config)
+          const on = permitted && isModelEnabled(model.id, enabled)
           const billing = subscriptionModelOf(model.id)
           return (
             <div key={model.id} className={cx(styles.model, !on && styles.modelOff)}>
               <div className={styles.modelTop}>
                 <div className={styles.modelMain}>
-                  <Switch checked={on} disabled={!editable} onChange={() => { toggle(model.id) }} label={`在模型列表中${on ? '停用' : '启用'} ${model.name}`} />
+                  <Switch checked={on} disabled={!editable || !permitted} onChange={() => { toggle(model.id) }} label={`在模型列表中${on ? '停用' : '启用'} ${model.name}`} />
                   <div className={styles.modelText}>
                     <span className={styles.modelName}>{model.name}</span>
                     <span className={styles.modelId}>{model.id}</span>
+                    {strict && <span className={styles.modelId}>{permitted ? '已确认 · 允许调用' : '未通过确认 · 阻止调用'}</span>}
                     <span className={styles.modelId}>{billing.kind === 'coding' ? `Coding Plan 常规倍率 ${billing.multiplier}×（参考）` : '计费归属待核验'}</span>
                   </div>
                 </div>
