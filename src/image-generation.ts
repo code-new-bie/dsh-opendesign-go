@@ -42,6 +42,7 @@ export interface ImageGenerationRequest {
   readonly url: string
   /** Validated credential. */
   readonly apiKey: string
+  readonly workspaceHeaders?: Readonly<Record<string, string>>
   /** Cancellation and deadline for the whole exchange. */
   readonly signal: AbortSignal
   /** Fetch implementation, injected so the request can be exercised without a gateway. */
@@ -181,7 +182,9 @@ export async function generateImages(request: ImageGenerationRequest): Promise<G
   try {
     response = await (request.fetchImpl ?? fetch)(request.url, {
       method: 'POST',
+      redirect: 'error',
       headers: {
+        ...request.workspaceHeaders,
         authorization: `Bearer ${request.apiKey}`,
         'content-type': 'application/json',
         accept: 'application/json',
