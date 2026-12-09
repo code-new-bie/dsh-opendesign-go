@@ -44,6 +44,11 @@ export interface ModelParamOverride {
 
 /** Optional, bounded model metadata advertised by the gateway. */
 export interface GatewayModelMetadata {
+  /** Console-facing gateway input budget, not a measured hard context limit. */
+  readonly contextBudget?: number
+  readonly cost?: string
+  readonly capability?: string
+  readonly isDefault?: true
   readonly name?: string
   readonly contextWindow?: number
   readonly maxTokens?: number
@@ -61,12 +66,20 @@ export function sanitizeGatewayMetadata(raw: unknown): GatewayModelMetadata | un
     typeof n === 'number' && Number.isInteger(n) && n >= min && n <= max ? n : undefined
   const contextWindow = integer(r.contextWindow, 1_000, 10_000_000)
   const maxTokens = integer(r.maxTokens, 1, 1_000_000)
+  const contextBudget = integer(r.contextBudget, 1, 10_000_000)
+  const label = (v: unknown): string | undefined => typeof v === 'string' && /^[a-z_]{1,40}$/u.test(v) ? v : undefined
+  const cost = label(r.cost)
+  const capability = label(r.capability)
   const name = typeof r.name === 'string' && r.name.trim().length > 0 && r.name.length <= 160 ? r.name.trim() : undefined
   const input = Array.isArray(r.inputModalities)
     ? (['text', 'image'] as const).filter(v => (r.inputModalities as unknown[]).includes(v)) : []
   const efforts = Array.isArray(r.reasoningEfforts)
     ? EFFORT_IDS.filter(v => (r.reasoningEfforts as unknown[]).includes(v)) : []
   const metadata: GatewayModelMetadata = {
+    ...(contextBudget === undefined ? {} : { contextBudget }),
+    ...(cost === undefined ? {} : { cost }),
+    ...(capability === undefined ? {} : { capability }),
+    ...(r.isDefault === true ? { isDefault: true as const } : {}),
     ...(name === undefined ? {} : { name }),
     ...(contextWindow === undefined ? {} : { contextWindow }),
     ...(maxTokens === undefined ? {} : { maxTokens }),
