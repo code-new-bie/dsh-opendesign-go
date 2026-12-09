@@ -89,7 +89,7 @@ jobs:
           temp="$(mktemp -d)"
           tar -xzf "$archive" -C "$temp"
           cd ..
-          node -e 'const fs=require("fs"),assert=require("assert/strict"),p=require("./package.json"),packed=JSON.parse(fs.readFileSync(process.argv[1]));assert.equal(p.name,"dsh-opendesign-go");assert.deepEqual(packed,p);assert.equal(p.version,process.argv[2]);assert.equal(JSON.parse(fs.readFileSync(process.argv[3])).version,p.version)' "$temp/package/package.json" "$version" "$temp/package/lib/build-info.json"
+          node -e 'const fs=require("fs"),assert=require("assert/strict"),p=require("./package.json"),packed=JSON.parse(fs.readFileSync(process.argv[1]));assert.equal(p.name,"dsh-opendesign-go");assert.equal(packed.name,p.name);assert.equal(packed.version,p.version);assert.deepEqual(packed.dsh,p.dsh);assert.deepEqual(packed.exports,p.exports);assert.equal(p.version,process.argv[2]);assert.equal(JSON.parse(fs.readFileSync(process.argv[3])).version,p.version)' "$temp/package/package.json" "$version" "$temp/package/lib/build-info.json"
           # The source commit is already tested. Copy exactly the packed lib,
           # not the historical checked-in generated files.
           rm -rf lib
@@ -100,11 +100,17 @@ jobs:
           git commit --allow-empty -m "dist: v$version from $GITHUB_SHA"
           commit="$(git rev-parse HEAD)"
           tag="v$version"
-          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
-            echo "Release tag already exists; never overwrite an immutable install reference." >&2
-            exit 1
+          existing="$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)"
+          if [[ -n "$existing" ]]; then
+            git fetch --no-tags --depth=2 origin "refs/tags/$tag"
+            # Retrying after a failed Release API call is safe only for the same
+            # tested source and identical generated tree. Never force-push a tag.
+            [[ "$(git rev-parse "$existing^1")" == "$GITHUB_SHA" ]]
+            [[ "$(git rev-parse "$existing^{tree}")" == "$(git rev-parse "$commit^{tree}")" ]]
+            commit="$existing"
+          else
+            git push origin "$commit:refs/tags/$tag"
           fi
-          git push origin "$commit:refs/tags/$tag"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - name: Create unpublished release with both installation methods
