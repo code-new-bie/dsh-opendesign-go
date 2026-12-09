@@ -803,6 +803,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     // The route's presence follows the selected account: with auto-switch on,
     // any configured account could serve a request, so any of them counts.
     const config = current()
+    const requestedScope = catalogScope(config)
     const refs = config.autoSwitch
       ? accountsOf(config).map((account) => account.apiKeyEnv)
       : [config.apiKeyEnv]
@@ -813,17 +814,17 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
         try { key = await resolve(ref) } catch (error) {
           if (!(error instanceof LlmError) || error.code !== 'INVALID_CREDENTIAL') throw error
         }
-        if (check !== routeCheck) return
+        if (check !== routeCheck || requestedScope !== catalogScope(current())) return
         if (key === undefined) continue
         if (lastCatalog?.ref !== ref || lastCatalog.scope !== catalogScope(current()) || lastCatalog.key !== key) liveCatalog = undefined
         applyRoute(true, ref)
-        if (current().enabled) {
+        if (current().enabled && registration !== undefined) {
           await publishCatalog(ref, key, check)
-          if (check === routeCheck) publishDiagnostics(true, ref)
+          if (check === routeCheck && requestedScope === catalogScope(current())) publishDiagnostics(true, ref)
         }
         return
       }
-      if (check === routeCheck) {
+      if (check === routeCheck && requestedScope === catalogScope(current())) {
         liveCatalog = undefined
         lastCatalog = undefined
         const scope = catalogScope(current())
@@ -834,7 +835,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       }
     })()
       .catch((error: unknown) => {
-        if (check !== routeCheck) return
+        if (check !== routeCheck || requestedScope !== catalogScope(current())) return
         if (error instanceof LlmError && error.code === 'INVALID_CREDENTIAL') {
           ctx.logger.error(`llm-opendesign-go: ${error.message}`)
           applyRoute(false, anyRef)
