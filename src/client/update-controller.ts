@@ -208,7 +208,7 @@ export function updateBundleOutcome(update: UpdateResult): UpdateOutcome {
  * @param ctx - client root context that has already been granted `remote`.
  * @returns the executors, a stage reader, and a promise settling when injected.
  */
-export function updateCommands(ctx: ClientContext): {
+export function updateCommands(ctx: ClientContext, fetchImpl: typeof fetch = fetch): {
   updateFromNpm: RunUpdate
   installFromGithub: RunUpdate
   state: UpdateChannelState
@@ -220,6 +220,7 @@ export function updateCommands(ctx: ClientContext): {
   const ready = ctx.inject(['remote.pluginManager'], scope => {
     manager = scope.remote.pluginManager as unknown as PluginManagerRemote
     stage = 'GitHub 独立更新'
+    scope.effect?.(() => () => { manager = undefined; stage = '等待宿主' })
   })
   const manual: RunUpdate = async () => ({ ok:false, message:'Fork 不使用上游 npm 更新。' })
   const installFromGithub: RunUpdate = async version => {
@@ -228,7 +229,7 @@ export function updateCommands(ctx: ClientContext): {
     busy = true
     try {
       stage = '检查独立发布'
-      const release = await fetchForkInstallRelease()
+      const release = await fetchForkInstallRelease(fetchImpl)
       if (!release || release.version !== version) return {ok:false,message:'发布版本已变更或无法验证，请重新检查。'}
       const bundles = unwrap(await manager.listBundles())
       const bundle = bundles.find(b => b.name === PACKAGE_NAME)
