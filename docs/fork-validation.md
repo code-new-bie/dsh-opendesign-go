@@ -1,4 +1,4 @@
-# Fork v0.1.26 候选版本验收
+# Fork v0.1.28 候选版本验收
 
 本 Fork 保留原插件包名、provider ID、设置项和凭据引用，减少迁移成本。
 原插件及许可证归属保持不变。Fork 不会从原作者 npm 自动更新或自动卸载自身；
@@ -9,7 +9,7 @@
 在 [候选 CI](https://github.com/code-new-bie/dsh-opendesign-go/actions) 找到
 `fix/subscription-model-discovery` 分支上对应最新提交、且状态为成功的
 `Subscription discovery candidate`，下载 `dsh-opendesign-go-candidate` artifact，
-解压得到 `dsh-opendesign-go-0.1.26.tgz`。先备份 DSH profile 与插件配置；
+解压得到 `dsh-opendesign-go-0.1.28.tgz`。先备份 DSH profile 与插件配置；
 在宿主支持本地 tarball 安装时选择此文件。不要直接安装未经构建的源码分支，
 因为仓库原先提交的 lib 可能与修改后的源码不一致。
 
@@ -45,7 +45,7 @@ node --experimental-strip-types scripts/inspect-subscription.mjs --expected .\mo
 OpenDesign 管理面板，和独立设置页共享同一份配置与凭据引用，不新建第二个 provider。
 旧宿主没有该槽时保留原独立设置页。
 
-在「套餐模型确认」中填写当前 Key 对应的工作空间 ID，然后输入从控制台核对的精确模型 ID，
+在「套餐模型确认」中可直接选择实际 Go / Plus / Pro / Max 档位，按 2026-12-09 官方定价及额度规则与网关目录取交集；无需填写工作空间 ID。官网名单为随版本维护的快照，不是在线授权接口，名称无法确定映射的模型默认排除。也可以填写当前 Key 对应的工作空间 ID，然后输入从控制台核对的精确模型 ID，
 保存后即启用严格模式：文本推理和图像工具仅允许确认名单与成功读取的当前网关目录交集。
 目录失败、账号或工作空间不匹配时拒绝调用，不自动切换其他账号。
 此名单是操作者的确认，不是服务器返回的授权证明。更换 Key 或套餐后重新核对并确认，
