@@ -16,7 +16,8 @@
  */
 import type { ModelModality } from '@deepseek-ai/dsh-llm'
 import { PROVIDER_ID } from './config-contract.ts'
-import { MODEL_DEFAULTS } from './model-params.ts'
+import { MODEL_DEFAULTS, sanitizeGatewayMetadata } from './model-params.ts'
+import type { GatewayModelMetadata } from './model-params.ts'
 
 /** One advertised model row. */
 export interface CatalogModel {
@@ -32,6 +33,7 @@ export interface CatalogModel {
    * both kinds stay selectable.
    */
   readonly imageGeneration?: true
+  readonly metadata?: GatewayModelMetadata
 }
 
 /**
@@ -124,6 +126,7 @@ export interface CatalogSnapshot {
   /** Non-secret configuration identity. Legacy snapshots have no scope. */
   readonly scope?: string
   readonly accountRef?: string
+  readonly metadata?: Readonly<Record<string, GatewayModelMetadata>>
   /** Model ids in display order. Empty is a real answer, not a missing one. */
   readonly ids: readonly string[]
   /**
@@ -211,11 +214,21 @@ export function parseCatalog(raw: string | undefined): CatalogSnapshot | undefin
     ? rawImages.filter((id): id is string => typeof id === 'string' && clean.includes(id))
     : []
   const source: CatalogSource = row.source === 'fallback' ? 'fallback' : 'gateway'
+  const metadata: Record<string, GatewayModelMetadata> = Object.create(null)
+  if (row.metadata !== null && typeof row.metadata === 'object' && !Array.isArray(row.metadata)) {
+    const fields = row.metadata as Record<string, unknown>
+    for (const id of clean) {
+      if (!Object.hasOwn(fields, id)) continue
+      const item = sanitizeGatewayMetadata(fields[id])
+      if (item !== undefined) metadata[id] = item
+    }
+  }
   return {
     asOf: typeof row.asOf === 'string' && row.asOf.length > 0 ? row.asOf : undefined,
     source,
     ...(typeof row.scope === 'string' ? { scope: row.scope } : {}),
     ...(typeof row.accountRef === 'string' ? { accountRef: row.accountRef } : {}),
+    ...(Object.keys(metadata).length === 0 ? {} : { metadata }),
     ids: [...new Set(clean)],
     imageIds: [...new Set(images)],
     error: typeof row.error === 'string' && row.error.length > 0 ? row.error : undefined,
@@ -235,7 +248,8 @@ export function catalogRowsOf(snapshot: CatalogSnapshot | undefined): readonly C
   if (snapshot === undefined) return GO_DESIGN_PLAN_MODELS
   const images = new Set(snapshot.imageIds)
   return snapshot.ids.map((id) => {
-    const row: CatalogModel = { id, name: displayNameOf(id) }
+    const metadata = snapshot.metadata?.[id]
+    const row: CatalogModel = { id, name: metadata?.name ?? displayNameOf(id), ...(metadata === undefined ? {} : { metadata }) }
     return images.has(id) ? { ...row, imageGeneration: true } : row
   })
 }
