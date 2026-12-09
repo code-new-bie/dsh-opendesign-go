@@ -144,6 +144,12 @@ describe('parseModelParams', () => {
 })
 
 describe('paramsOf', () => {
+  it('uses gateway metadata only for unknown models and preserves manual overrides', () => {
+    const meta = { contextWindow: 200_000, maxTokens: 32_000, inputModalities: ['text'] as const, reasoningEfforts: ['low', 'high'] as const }
+    expect(paramsOf('new-model', undefined, meta)).toEqual(meta)
+    expect(paramsOf('new-model', { 'new-model': { maxTokens: 4096 } }, meta).maxTokens).toBe(4096)
+    expect(paramsOf('deepseek-v4.1-flash', undefined, meta)).toBe(MODEL_DEFAULTS['deepseek-v4.1-flash'])
+  })
   it('returns the default when nothing is overridden', () => {
     expect(paramsOf('deepseek-v4.1-flash', {})?.maxTokens).toBe(384_000)
     expect(paramsOf('deepseek-v4.1-flash', undefined)?.maxTokens).toBe(384_000)
