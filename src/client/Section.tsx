@@ -21,7 +21,7 @@ import type { OpenDesignConfig, ProtocolId } from '../config-contract.ts'
 import type { UsageSnapshot } from '../usage-contract.ts'
 import { parseReport, parseUsage } from '../usage-contract.ts'
 import { parseRouteDiagnostics } from '../diagnostics.ts'
-import { GO_DESIGN_PLAN_MODELS } from '../catalog.ts'
+import { catalogForConfig } from '../catalog.ts'
 import { QuotaCard } from './QuotaCard.tsx'
 import { BillingCard } from './BillingCard.tsx'
 import { parseBaseline, parsePlanOverrides, planOf } from '../plans.ts'
@@ -110,8 +110,8 @@ export function OpenDesignSection({
   // "未注册" states the symptom, not the cause or the fix.
   const routeProblem = useMemo(() => explainRouteProblem(routeState), [routeState])
   const modelCount = useMemo(
-    () => modelCountOf(routeState, GO_DESIGN_PLAN_MODELS.length),
-    [routeState],
+    () => modelCountOf(routeState, catalogForConfig(value)?.ids.length ?? 0),
+    [routeState, value],
   )
 
   /**
@@ -440,7 +440,7 @@ export function OpenDesignSection({
               <span className={styles.footerSep}>·</span>
               <span>凭据={routeState.credentialResolved ? '已解析' : '未解析'}（{routeState.triedRef || '无'}）</span>
               <span className={styles.footerSep}>·</span>
-              <span>声明模型 {modelCount.count} 个</span>
+              <span>目录模型 {modelCount.count} 个</span>
               {routeState.lastError !== undefined && (
                 <>
                   <span className={styles.footerSep}>·</span>
@@ -450,7 +450,7 @@ export function OpenDesignSection({
             </p>
             {modelCount.stale && (
               <p className={styles.routeLine}>
-                宿主缓存的是 {routeState.modelCount} 个，与本版本的 {modelCount.count} 个不一致。
+                宿主缓存的是 {routeState.modelCount} 个，与当前目录的 {modelCount.count} 个不一致。
                 缓存只在写回成功时刷新，而写回要抢 profile 的写锁；上面的数字以本版本目录为准。
               </p>
             )}
