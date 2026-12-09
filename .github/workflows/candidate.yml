@@ -8,6 +8,10 @@ on:
     branches:
       - main
 
+concurrency:
+  group: candidate-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
