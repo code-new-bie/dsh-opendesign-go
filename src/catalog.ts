@@ -15,7 +15,7 @@
  * @module dsh-opendesign-go/catalog
  */
 import type { ModelModality } from '@deepseek-ai/dsh-llm'
-import { PROVIDER_ID } from './config-contract.ts'
+import { DEFAULT_API_KEY_ENV, DEFAULT_BASE_URL, PROVIDER_ID } from './config-contract.ts'
 import { MODEL_DEFAULTS, sanitizeGatewayMetadata } from './model-params.ts'
 import type { GatewayModelMetadata } from './model-params.ts'
 
@@ -272,7 +272,7 @@ export function isImageModel(id: string, outputModalities?: readonly string[]): 
 
 /** Non-secret configuration identity; never contains API keys. */
 export function catalogScope(config: Pick<import('./config-contract.ts').OpenDesignConfig, 'apiKeyEnv' | 'baseURL' | 'autoSwitch' | 'accounts' | 'workspaceId'>): string {
-  return JSON.stringify([config.apiKeyEnv, config.baseURL, config.autoSwitch, config.workspaceId,
+  return JSON.stringify([config.apiKeyEnv ?? DEFAULT_API_KEY_ENV, (config.baseURL ?? DEFAULT_BASE_URL).trim().replace(/\/+$/u, ''), config.autoSwitch === true, config.workspaceId ?? '',
     (config.accounts ?? []).map(a => [a.apiKeyEnv, a.workspaceId ?? ''])])
 }
 
