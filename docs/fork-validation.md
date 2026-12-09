@@ -1,4 +1,4 @@
-# Fork v0.1.25 候选版本验收
+# Fork v0.1.26 候选版本验收
 
 本 Fork 保留原插件包名、provider ID、设置项和凭据引用，减少迁移成本。
 原插件及许可证归属保持不变。Fork 不会从原作者 npm 自动更新或自动卸载自身；
@@ -9,7 +9,7 @@
 在 [候选 CI](https://github.com/code-new-bie/dsh-opendesign-go/actions) 找到
 `fix/subscription-model-discovery` 分支上对应最新提交、且状态为成功的
 `Subscription discovery candidate`，下载 `dsh-opendesign-go-candidate` artifact，
-解压得到 `dsh-opendesign-go-0.1.25.tgz`。先备份 DSH profile 与插件配置；
+解压得到 `dsh-opendesign-go-0.1.26.tgz`。先备份 DSH profile 与插件配置；
 在宿主支持本地 tarball 安装时选择此文件。不要直接安装未经构建的源码分支，
 因为仓库原先提交的 lib 可能与修改后的源码不一致。
 
@@ -39,6 +39,19 @@ node --experimental-strip-types scripts/inspect-subscription.mjs --expected .\mo
 如果控制台只展示文本模型，应先比较报告中的 text 路由，不应把媒体目录差异误判为文本权益异常。
 请只提交脱敏后的结果；不要提交任何 API Key、会话凭证或完整私有响应。
 
+## 原生「设置 → 模型」和严格模式
+
+在提供 `settings.models.footer` 官方扩展槽的 DSH 版本中，原生模型页底部将出现
+OpenDesign 管理面板，和独立设置页共享同一份配置与凭据引用，不新建第二个 provider。
+旧宿主没有该槽时保留原独立设置页。
+
+在「套餐模型确认」中填写当前 Key 对应的工作空间 ID，然后输入从控制台核对的精确模型 ID，
+保存后即启用严格模式：文本推理和图像工具仅允许确认名单与成功读取的当前网关目录交集。
+目录失败、账号或工作空间不匹配时拒绝调用，不自动切换其他账号。
+此名单是操作者的确认，不是服务器返回的授权证明。更换 Key 或套餐后重新核对并确认，
+切换工作空间后若名单不匹配必须重新确认。严格模式关闭后恢复原目录模式。
+控制台真实剩余量与实际扣减仍以 OpenDesign 为准。
+
 ## 桌面验证清单
 
 1. 新安装并保存一个 Go API Key，刷新模型；列表不能展示未经确认的固定目录。
@@ -53,5 +66,5 @@ node --experimental-strip-types scripts/inspect-subscription.mjs --expected .\mo
 ## 仍需完成
 
 真实订阅的模型权限与计费归属、Windows DSH 桌面实际安装及交互验证，
-原生 Settings → Models 页面是否有适用于当前 DSH 版本的稳定第三方扩展接口。
+原生 Settings → Models 官方扩展槽在用户当前 DSH 桌面版本中的实际挂载与交互。
 不使用自动付费探测或猜测的私有账单接口补齐上述验证。
