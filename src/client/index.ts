@@ -29,8 +29,8 @@ import { NativeModelsPanel } from './NativeModelsPanel.tsx'
 
 // Mirror the published optional footer contract without requiring a newer
 // ui-settings-models package at runtime on older compatible hosts.
-import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
-declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+import type {} from '@deepseek-ai/dsh-client-ui-slots'
+declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface SlotMap {
     'settings.models.footer': { kind: 'list'; scope: 'root'; owner: { children?: never } }
   }
