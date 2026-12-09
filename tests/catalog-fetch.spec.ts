@@ -54,6 +54,11 @@ describe('fetchGatewayModels', () => {
     ])
   })
 
+  it('distinguishes a confirmed empty directory from malformed nonempty rows', async () => {
+    await expect(idsOf({ data: [] })).resolves.toEqual([])
+    await expect(idsOf({ data: [{ name: 'missing-id' }, null] })).resolves.toBeUndefined()
+  })
+
   it('returns undefined for a body it does not recognise', async () => {
     await expect(idsOf({ nope: true })).resolves.toBeUndefined()
     await expect(idsOf(null)).resolves.toBeUndefined()
