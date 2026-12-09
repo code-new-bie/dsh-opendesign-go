@@ -183,6 +183,8 @@ export interface OpenDesignConfig {
    * the picker, so hiding one must not require editing the composition.
    */
   readonly enabledModelsJson: string
+  /** Optional account/workspace-bound allowlist; empty leaves directory mode unchanged. */
+  readonly verifiedModelsJson?: string
   /**
    * Per-tier monthly allowance overrides, format `go:150,plus:200`.
    *
