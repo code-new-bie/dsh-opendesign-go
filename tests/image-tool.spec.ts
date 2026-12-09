@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { catalogScope } from '../src/catalog.ts'
+import { makeConfirmation } from '../src/entitlement.ts'
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import { IMAGE_TOOL_NAME, imageModelsOf, resolveImageModel } from '../src/image-tool.ts'
 import { createImageTool, imageBlocks, registerImageTool, renderImages } from '../src/image-tool-register.ts'
@@ -180,4 +182,11 @@ describe('image tool registration', () => {
     expect(typeof dispose).toBe('function')
     dispose()
   })
+})
+
+it('does not allow an unconfirmed image model in strict mode', () => {
+  const base = { apiKeyEnv: 'KEY', baseURL: 'https://gateway.test/v1', workspaceId: 'workspace-a', autoSwitch: false, accounts: null } as unknown as OpenDesignConfig
+  const config = { ...base, verifiedModelsJson: JSON.stringify(makeConfirmation(base, ['seedream-5.0'])), catalogJson: JSON.stringify({ scope: catalogScope(base), accountRef: base.apiKeyEnv, source: 'gateway', ids: ['seedream-5.0','gpt-image-2'], imageIds: ['seedream-5.0','gpt-image-2'] }) }
+  expect(imageModelsOf(config)).toEqual(['seedream-5.0'])
+  expect(() => resolveImageModel('gpt-image-2', config)).toThrow(LlmError)
 })
