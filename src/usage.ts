@@ -186,7 +186,7 @@ export class OpenDesignUsageService {
    */
   async #getJson(url: string, headers: Record<string, string>): Promise<ConsoleRead> {
     try {
-      const response = await fetch(url, { method: 'GET', headers, signal: AbortSignal.timeout(15_000) })
+      const response = await fetch(url, { method: 'GET', headers, redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(15_000) })
       if (!response.ok) {
         const detail = response.status === 401 ? 'console session expired or invalid' : `console HTTP ${response.status}`
         return { ok: false, error: detail }
