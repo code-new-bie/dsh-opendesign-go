@@ -86,6 +86,7 @@ export const PlainConfig: z<OpenDesignConfig> = z.object({
   diagnosticsJson: z.string().default(''),
   modelParamsJson: z.string().default(''),
   enabledModelsJson: z.string().default(''),
+  verifiedModelsJson: z.string().default(''),
   planOverrides: z.string().default(''),
   alignBaselineJson: z.string().default(''),
   recoveredEnabled: z.boolean().default(false),
@@ -126,6 +127,7 @@ export const Config = z.object({
   diagnosticsJson: z.string().default('').volatile(),
   modelParamsJson: z.string().default('').volatile(),
   enabledModelsJson: z.string().default('').volatile(),
+  verifiedModelsJson: z.string().default('').volatile(),
   planOverrides: z.string().default('').volatile(),
   alignBaselineJson: z.string().default('').volatile(),
   recoveredEnabled: z.boolean().default(false).volatile(),
@@ -173,6 +175,7 @@ export interface LiveConfig {
   readonly modelParamsJson: { get(): string }
   /** Enabled model ids, serialized. */
   readonly enabledModelsJson: { get(): string }
+  readonly verifiedModelsJson?: { get(): string }
   /** Per-tier monthly cap overrides. */
   readonly planOverrides: { get(): string }
   /** Alignment baseline, serialized. */
@@ -217,6 +220,7 @@ export function readConfig(config: LiveConfig): OpenDesignConfig {
     diagnosticsJson: config.diagnosticsJson.get(),
     modelParamsJson: config.modelParamsJson.get(),
     enabledModelsJson: config.enabledModelsJson.get(),
+    verifiedModelsJson: config.verifiedModelsJson?.get() ?? '',
     planOverrides: config.planOverrides.get(),
     alignBaselineJson: config.alignBaselineJson.get(),
     recoveredEnabled: config.recoveredEnabled.get(),
