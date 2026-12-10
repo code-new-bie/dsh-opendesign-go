@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DEFAULT_REASONING_EFFORT,
+  canonicalEffort,
+  defaultEffortOf,
   GENERIC_DEFAULTS,
   MAX_CONTEXT_WINDOW,
   MAX_MAX_TOKENS,
@@ -8,7 +9,6 @@ import {
   MIN_CONTEXT_WINDOW,
   MIN_MAX_TOKENS,
   MODEL_DEFAULTS,
-  REASONING_EFFORTS,
   paramsOf,
   parseEnabledModels,
   parseModelParams,
@@ -225,74 +225,41 @@ describe('enabled models', () => {
   })
 })
 
-describe('reasoning efforts', () => {
-  it('offers every effort some model accepts, weakest first', () => {
-    // Established one value at a time: an accepted value answers 200, a rejected
-    // one answers 400. The rejection body does not list the legal set, so this
-    // union is the product of per-value probes, not of one error message. The
-    // list previously held only four values, which put DeepSeek's ceiling two
-    // steps below what it accepts and omitted `none` entirely.
-    expect(REASONING_EFFORTS.map((effort) => effort.id)).toEqual([
-      'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'ultra', 'max',
-    ])
-  })
-
-  it('keeps the aliases that collapse onto three real strengths', () => {
-    // DeepSeek's own mapping table folds three groups onto low/high/max:
-    // minimal|low -> low, medium|high|xhigh -> high, max|ultra -> max. Measured
-    // reasoning_tokens on this gateway reproduce exactly those groups, so the
-    // alias values are accepted-but-equivalent, not distinct strengths.
-    //
-    // The full list is kept on purpose: collapsing it to low/high/max would drop
-    // `medium`, which is DEFAULT_REASONING_EFFORT, and the clamp in the adapter
-    // would silently hand every user `low` instead of `high`.
-    expect(REASONING_EFFORTS.some((effort) => effort.id === DEFAULT_REASONING_EFFORT)).toBe(true)
-    const ids = REASONING_EFFORTS.map((effort) => effort.id)
-    expect(ids).toContain('medium')
-    expect(ids.filter((id) => ['minimal', 'low', 'medium', 'high', 'xhigh', 'ultra', 'max'].includes(id))).toHaveLength(7)
-  })
-
-  it('gives each model only the efforts the gateway accepts for it', () => {
-    // Every boundary below is a probe result: the value was sent and the answer
-    // was 200 or 400. No rejection message enumerated the set for us.
-    const deepseek = MODEL_DEFAULTS['deepseek-v4.1-flash']
-    expect(deepseek?.reasoningEfforts).toContain('ultra')
-    expect(deepseek?.reasoningEfforts).toContain('max')
-
-    // The eco tier refuses `ultra` and takes everything else the base model
-    // takes: five interleaved rounds each returned 400 in under a second with
-    // `[code=upstream_error]`, while the base returned 200 in every round. A
-    // single shared list would have produced a 400 for every eco request made
-    // at that level.
-    const eco = MODEL_DEFAULTS['deepseek-v4.1-flash-eco']
-    expect(eco?.reasoningEfforts).not.toContain('ultra')
-    expect(eco?.reasoningEfforts).toEqual(
-      deepseek?.reasoningEfforts.filter((effort) => effort !== 'ultra'),
-    )
-
-    // GLM answers 400 outside these three.
-    expect(MODEL_DEFAULTS['glm-5.3-flash']?.reasoningEfforts).toEqual(['low', 'high', 'max'])
-
-    // Kimi stops one step below the DeepSeek family.
-    expect(MODEL_DEFAULTS['kimi-k2.7-code']?.reasoningEfforts).not.toContain('ultra')
-    expect(MODEL_DEFAULTS['kimi-k2.7-code']?.reasoningEfforts).toContain('xhigh')
-
-    // MiniMax is the only model whose list starts at `minimal`: the id always
-    // thinks, and `none` came back 400 three times out of three, which matches
-    // the vendor note that it "requires adaptive thinking". `ultra` is refused
-    // too, so this is the one set that drops both ends of the union.
-    const minimax = MODEL_DEFAULTS['minimax-m3.1-flash']?.reasoningEfforts
-    expect(minimax).not.toContain('none')
-    expect(minimax).not.toContain('ultra')
-    expect(minimax?.[0]).toBe('minimal')
-    expect(minimax?.at(-1)).toBe('max')
-  })
-
-  it('gives every model a non-empty effort list', () => {
-    // An empty list would advertise a model with no selectable effort, which the
-    // picker renders as a control that does nothing.
-    for (const [model, params] of Object.entries(MODEL_DEFAULTS)) {
-      expect(params.reasoningEfforts.length, model).toBeGreaterThan(0)
+describe('official reasoning efforts',()=>{
+  it('collapses DeepSeek gateway aliases into the three official strengths',()=>{
+    for (const id of ['deepseek-v4-flash','deepseek-v4-flash-vision-exp','deepseek-v4-pro','deepseek-v4.1-flash','deepseek-v4.1-flash-eco']) {
+      expect(paramsOf(id,undefined).reasoningEfforts).toEqual(['none','low','high','max'])
+      expect(defaultEffortOf(id)).toBe('high')
+      expect(canonicalEffort(id,'minimal')).toBe('low')
+      expect(canonicalEffort(id,'medium')).toBe('high')
+      expect(canonicalEffort(id,'ultra')).toBe('max')
     }
+  })
+  it('preserves distinct levels and exact vendor defaults',()=>{
+    for(const id of ['glm-5.3-flash','glm-5.3-flashx','glm-5.4']) {
+      expect(paramsOf(id,undefined).reasoningEfforts).toEqual(['low','high','max'])
+      expect(defaultEffortOf(id)).toBe('max')
+    }
+    expect(paramsOf('claude-haiku-5.5',undefined).reasoningEfforts).toEqual(['none','low','medium','high','xhigh','max'])
+    expect(paramsOf('gpt-6-luna',undefined).reasoningEfforts).toEqual(['none','low','medium','high','xhigh','max'])
+    expect(defaultEffortOf('gpt-6-luna')).toBe('medium')
+    for(const id of ['minimax-m3.1-flash','minimax-m4']) {
+      expect(paramsOf(id,undefined).reasoningEfforts).toEqual(['low','medium','high','xhigh','max'])
+      expect(defaultEffortOf(id)).toBe('max')
+    }
+    expect(paramsOf('muse-ember-1.1',undefined).reasoningEfforts).toEqual(['minimal','low','medium','high','xhigh','max'])
+  })
+  it('distinguishes binary thinking and fixed thinking from adjustable effort',()=>{
+    for(const id of ['mimo-v2.6-flash','mimo-v2.6-pro','hy4','hy4-flash','hy4-preview']) {
+      expect(paramsOf(id,undefined).reasoningEfforts).toEqual(['none','high'])
+      expect(canonicalEffort(id,'max')).toBe('high')
+    }
+    expect(paramsOf('kimi-k2.7-code',undefined).reasoningEfforts).toEqual([])
+    expect(canonicalEffort('kimi-k2.7-code','none')).toBeUndefined()
+  })
+  it('does not guess levels for an unknown model; explicit gateway metadata is retained',()=>{
+    expect(paramsOf('unreleased-model',undefined).reasoningEfforts).toEqual([])
+    expect(paramsOf('unreleased-model',undefined,{reasoningEfforts:['low','high']}).reasoningEfforts).toEqual(['low','high'])
+    expect(defaultEffortOf('unreleased-model')).toBeUndefined()
   })
 })
