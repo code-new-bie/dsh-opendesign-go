@@ -10,7 +10,7 @@
  */
 import type { OpenDesignConfig } from './config-contract.ts'
 import { browserAccount, workspaceFor } from './browser-account.ts'
-import type { ModelTotals, UsageReport } from './usage-ledger.ts'
+import type { ModelTotals, UsageReport, UsageBreakdown, UsagePerformance } from './usage-ledger.ts'
 
 // The label is shared with the page's billing view, which renders the same
 // windows; keeping one implementation keeps both panels describing a window
@@ -148,7 +148,26 @@ export function parseReport(raw: string | undefined): UsageReport | undefined {
       unpricedCalls: typeof model.unpricedCalls === 'number' ? model.unpricedCalls : 0,
     })
   }
+  const count = (v:unknown):number|undefined => typeof v==='number'&&Number.isFinite(v)&&v>=0?v:undefined
+  const breakdown = (v:unknown):UsageBreakdown[]|undefined => {
+    if(!Array.isArray(v))return undefined
+    return v.flatMap(item=>{
+      if(!item||typeof item!=='object'||typeof item.key!=='string')return []
+      const keys=['calls','inputTokens','outputTokens','cacheReadTokens','cacheWriteTokens','costUsd'] as const
+      if(keys.some(key=>count(item[key])===undefined))return []
+      return [{key:item.key,calls:item.calls,inputTokens:item.inputTokens,outputTokens:item.outputTokens,cacheReadTokens:item.cacheReadTokens,cacheWriteTokens:item.cacheWriteTokens,costUsd:item.costUsd}]
+    })
+  }
+  const p=row.performance
+  const metricKeys=['successes','failures','cancelled','latencySamples','elapsedMs','ttftSamples','ttftMs','decodeMs','decodeTokens'] as const
+  const performance=p!==null&&typeof p==='object'&&metricKeys.every(key=>count((p as Record<string,unknown>)[key])!==undefined)
+    ? Object.fromEntries(metricKeys.map(key=>[key,(p as Record<string,unknown>)[key]])) as unknown as UsagePerformance : undefined
+  const accounts=breakdown(row.accounts), days=breakdown(row.days), missingUsageCalls=count(row.missingUsageCalls)
   return {
+    ...(performance===undefined?{}:{performance}),
+    ...(accounts===undefined?{}:{accounts}),
+    ...(days===undefined?{}:{days}),
+    ...(missingUsageCalls===undefined?{}:{missingUsageCalls}),
     since: row.since,
     until: row.until,
     calls: row.calls,
