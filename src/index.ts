@@ -341,7 +341,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       lastGoodUsage = undefined
     } else if (usable(snapshot)) {
       lastGoodUsage = { source, snapshot }
-    } else if (lastGoodUsage !== undefined && lastGoodUsage.source === source && (!browserAccount(config) || snapshot.errorKind === 'network')) {
+    } else if (lastGoodUsage !== undefined && lastGoodUsage.source === source && (!browserAccount(config) || (snapshot.errorKind === 'network' && !snapshot.wallet && snapshot.windows.length===0))) {
       // Publish what was last known to be true. The page renders this as
       // "部分数据缺失" with the older `asOf`, and the composer pill adds that the
       // figures predate the failure — both states exist in the page for exactly
