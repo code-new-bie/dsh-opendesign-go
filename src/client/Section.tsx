@@ -19,7 +19,7 @@ import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { PROFILE_ENTRY_ID, PROTOCOL_IDS, PROTOCOL_LABELS } from '../config-contract.ts'
 import type { OpenDesignConfig, ProtocolId } from '../config-contract.ts'
 import type { UsageSnapshot } from '../usage-contract.ts'
-import { parseReport, parseUsage } from '../usage-contract.ts'
+import { parseReport, usageForConfig } from '../usage-contract.ts'
 import { parseRouteDiagnostics } from '../diagnostics.ts'
 import { catalogForConfig } from '../catalog.ts'
 import { coverageOf } from '../model-coverage.ts'
@@ -92,9 +92,7 @@ export function OpenDesignSection({
   // The host publishes each quota reading into the config document, which this
   // page already receives; parsing it here needs no second transport and keeps
   // one source of truth.
-  const rawUsage = useMemo(() => parseUsage(value?.usageJson), [value?.usageJson])
-  const currentBinding = catalogForConfig(value)?.coverage?.binding
-  const usage = isBrowser && rawUsage && (!rawUsage.deviceBinding || (currentBinding && currentBinding !== rawUsage.deviceBinding)) ? undefined : rawUsage
+  const usage = useMemo(() => usageForConfig(value,catalogForConfig(value)?.coverage?.binding),[value])
   // Local accounting: produced by this plugin's own adapter, so it needs no
   // console session and is the primary usage surface.
   const report = useMemo(() => parseReport(value?.reportJson), [value?.reportJson])

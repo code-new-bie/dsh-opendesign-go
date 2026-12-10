@@ -29,7 +29,6 @@ import {
   parseEnabledModels,
   parseModelParams,
 } from '../model-params.ts'
-import { usableInputTokens } from '../output-budget.ts'
 import { subscriptionModelOf } from '../subscription-models.ts'
 import { permitsModel, strictEntitlements } from '../entitlement.ts'
 import { browserAccount } from '../browser-account.ts'
@@ -233,7 +232,6 @@ export function ModelsCard({ form, config, editable }: {
                   <div className={styles.modelSide}>
                     <span className={styles.modelMeta}>
                       窗口 {context === undefined ? '未知' : tokens(context)}
-                      {context !== undefined && max !== undefined ? `（理论输入上限 ${tokens(usableInputTokens(context, max))}）` : ''}
                       {' · '}输出 {max === undefined ? '未知' : tokens(max)}
                       {override !== undefined && <span className={styles.edited}>（已改）</span>}
                       {undocumented && <span className={styles.generic}>{model.metadata ? '参考参数' : '参数未收录 · 通用默认值'}</span>}
@@ -264,7 +262,7 @@ export function ModelsCard({ form, config, editable }: {
 
               {model.imageGeneration !== true && undocumented && isEditing && (
                 <p className={styles.hint}>
-                  插件未收录该模型的已验证规格。{model.metadata ? '优先采用网关声明，缺失字段使用通用默认值。' : '上面是通用默认值（上下文 1M、输出 128K、全部思考档位）。'}
+                  插件未收录该模型的已验证规格。{model.metadata ? '优先采用网关声明，缺失字段使用通用默认值。' : '上面是通用默认值（上下文 1M、输出 128K；未知思考等级不猜测）。'}
                   请按厂商文档核对后点「改参数」修改。
                 </p>
               )}

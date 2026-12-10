@@ -41,9 +41,9 @@ import type {
 import { catalogRowsOf, isImageModel, parseCatalog } from './catalog.ts'
 import { permitsModel, strictEntitlements } from './entitlement.ts'
 import { BROWSER_LOGIN_REF, browserAccount, deviceWorkspaceHeader } from './browser-account.ts'
-import { DEFAULT_REASONING_EFFORT, REASONING_EFFORTS, paramsOf } from './model-params.ts'
+import { REASONING_EFFORTS, paramsOf, defaultEffortOf, canonicalEffort, binaryThinkingModel, officialEffortsOf } from './model-params.ts'
 import type { GatewayModelMetadata, ModelParamOverride, ModelParams } from './model-params.ts'
-import { estimatePromptTokens, fitMaxTokens, reservedOutputTokens, usableInputTokens } from './output-budget.ts'
+import { estimatePromptTokens, fitMaxTokens } from './output-budget.ts'
 import { DISPLAY_NAME, ANTHROPIC_VERSION, type OpenDesignConfig, type ProtocolId } from './config-contract.ts'
 import { toChatMessages, toChatTools } from './conversion.ts'
 import type { ImageDataUrlResolver } from './conversion.ts'
@@ -176,30 +176,26 @@ function projectRow(
   }
 }
 
-/**
- * Offer only the reasoning efforts this model takes.
- *
- * The gateway rejects a value its neighbour accepts — GLM answers 400 outside
- * low/high/max, and Kimi stops at `xhigh` — so a shared list both errored on
- * some models and hid the top level on others.
- *
- * The default effort is clamped into the offered list: leaving it at `medium`
- * for a model that only takes low/high/max would preselect a value the gateway
- * then rejects on the first request.
- * @param params - resolved parameters.
- * @returns the efforts to advertise and the one to preselect.
- */
-function reasoningFor(params: ModelParams): { efforts: { id: ReasoningEffortId, name: string }[], defaultEffort: ReasoningEffortId } {
+/** Advertise only the exact model's evidenced levels. The provider default is
+ * preserved if it is not documented. Unknown models without metadata have no selector. */
+function reasoningFor(model:string,params:ModelParams,protocol:ProtocolId): LlmResolvedModelInfo['reasoning'] {
   const allowed = params.reasoningEfforts
-  const efforts = REASONING_EFFORTS.filter((effort) => allowed.includes(effort.id)).map((effort) => effort.id)
-  const offered = efforts.length === 0 ? REASONING_EFFORTS.map((effort) => effort.id) : efforts
-  const fallback = offered.includes(DEFAULT_REASONING_EFFORT) ? DEFAULT_REASONING_EFFORT : offered[0]!
-  return {
-    efforts: REASONING_EFFORTS
-      .filter((effort) => offered.includes(effort.id))
-      .map((effort) => ({ id: ReasoningEffortId(effort.id), name: effort.name })),
-    defaultEffort: ReasoningEffortId(fallback),
-  }
+  // The gateway historically honours only on/off on Anthropic Messages.
+  // Advertise full levels only for models with a documented output_config contract.
+  const nativeAnthropic = anthropicEffortModel(model)
+  const choices = protocol==='anthropic' && !nativeAnthropic
+    ? allowed.includes('none') && allowed.some(id=>id!=='none') ? ['none',allowed.includes('high')?'high':allowed.find(id=>id!=='none')!] : []
+    : allowed
+  const binary = binaryThinkingModel(model) || (protocol==='anthropic' && !nativeAnthropic)
+  const efforts = REASONING_EFFORTS.filter(e=>choices.includes(e.id)).map(e=>({id:ReasoningEffortId(e.id),name:binary && e.id!=='none'?'开启':e.name}))
+  if (!efforts.length) return undefined
+  const preferred=defaultEffortOf(model)
+  const defaultEffort=preferred && choices.includes(preferred)?ReasoningEffortId(preferred):undefined
+  return {efforts,...(defaultEffort===undefined?{}:{defaultEffort})}
+}
+function anthropicEffortModel(model:string): boolean {
+  return (model.startsWith('deepseek-') && officialEffortsOf(model)!==undefined) ||
+    ['claude-haiku-5.5','minimax-m3.1-flash','minimax-m4'].includes(model)
 }
 
 /**
@@ -281,7 +277,7 @@ export class OpenDesignAdapter extends LlmAdapter {
     // neighbour accepts — GLM answers 400 outside low/high/max, and Kimi stops at
     // xhigh — so a shared list both errored on some models and hid the top level
     // on others.
-    const reasoning = reasoningFor(params)
+    const reasoning = reasoningFor(model,params,config.protocol)
     if (row === undefined) {
       // A model the catalog does not carry still resolves to itself: routing
       // accepts ids outside the snapshot, and the id may simply be newer than
@@ -294,9 +290,9 @@ export class OpenDesignAdapter extends LlmAdapter {
         id: model,
         name: model,
         inputModalities: params.inputModalities,
-        context: { contextWindow: usableInputTokens(params.contextWindow, params.maxTokens) },
-        defaultMaxTokens: reservedOutputTokens(params.contextWindow, params.maxTokens),
-        reasoning,
+        context: { contextWindow: params.contextWindow },
+        defaultMaxTokens: params.maxTokens,
+        ...(reasoning===undefined?{}:{reasoning}),
       }
     }
     return {
@@ -309,14 +305,10 @@ export class OpenDesignAdapter extends LlmAdapter {
       // an image unless the resolved route names `image` explicitly, which made
       // "this model cannot see images" the reported symptom of a table mismatch.
       inputModalities: params.inputModalities,
-      // The harness compares conversation size against this number and never
-      // subtracts the output reservation, so it is told what input may fill.
-      // Reporting the advertised window here made every compaction decision
-      // late by the reservation, and a conversation at 60% of the window was
-      // still refused by the provider as too long.
-      context: { contextWindow: usableInputTokens(params.contextWindow, params.maxTokens) },
-      defaultMaxTokens: reservedOutputTokens(params.contextWindow, params.maxTokens),
-      reasoning,
+      // DSH's contextWindow is the combined request and response capacity.
+      context: { contextWindow: params.contextWindow },
+      defaultMaxTokens: params.maxTokens,
+      ...(reasoning===undefined?{}:{reasoning}),
     }
   }
 
@@ -680,7 +672,8 @@ function chatBody(
   if (fitted !== undefined) body.max_tokens = fitted
   // The gateway honours `reasoning_effort`: the four values change
   // `reasoning_tokens` in the response rather than being ignored.
-  if (options.reasoningEffort !== undefined) body.reasoning_effort = options.reasoningEffort
+  const effort = canonicalEffort(options.model,options.reasoningEffort)
+  if (effort !== undefined) body.reasoning_effort = effort
   if (options.stop !== undefined && options.stop.length > 0) body.stop = options.stop
   return body
 }
@@ -715,7 +708,8 @@ function chatBodyForResponses(
   const requested = options.maxTokens ?? params.maxTokens
   const fitted = fitMaxTokens(requested, params.contextWindow, estimatePromptTokens(projected.input, projected.tools))
   if (fitted !== undefined) body.max_output_tokens = fitted
-  if (options.reasoningEffort !== undefined) body.reasoning = { effort: options.reasoningEffort }
+  const effort = canonicalEffort(options.model,options.reasoningEffort)
+  if (effort !== undefined) body.reasoning = { effort }
   if (options.stop !== undefined && options.stop.length > 0) body.stop = options.stop
   return body
 }
@@ -729,14 +723,8 @@ function chatBodyForResponses(
  * `reasoning_effort`, stop sequences are `stop_sequences`, and the system prompt
  * is a top-level string.
  *
- * On reasoning: measured against the gateway, `reasoning_effort` changes nothing
- * here (all six values landed in the same 1000–1700 thinking-character band),
- * while `thinking:{type:'disabled'}` removes the thinking block entirely and
- * drops the cached prompt's input count with it. So the harness's effort enum is
- * translated to the one thing this surface actually obeys: `none` disables
- * thinking, every other effort leaves the model's default on. Sending a
- * per-effort token budget instead would be inventing a mapping the endpoint does
- * not honour.
+ * Native effort-capable models use output_config; other models use the
+ * evidenced binary switch only. Gateway support requires real-account testing.
  * @param options - fully assembled request.
  * @param config - configuration snapshot carrying this model's parameters.
  * @param resolver - image resolver for models that accept images.
@@ -754,10 +742,8 @@ function chatBodyForAnthropic(
     stream: true,
   }
   if (options.temperature !== undefined) body.temperature = options.temperature
-  // `max_tokens` is mandatory on this surface, unlike the other two where an
-  // absent cap lets the provider choose. The clamp below therefore has a floor:
-  // when the prompt fills the window outright, `fitMaxTokens` returns undefined
-  // and omitting the field would be a 400 rather than a small reply.
+  // Anthropic requires max_tokens. If the local estimate cannot fit a positive
+  // cap, preserve the caller's value and let the gateway decide exact capacity.
   const params = paramsOf(options.model, config.modelParams, parseCatalog(config.catalogJson)?.metadata?.[options.model])
   const requested = options.maxTokens ?? params.maxTokens
   const fitted = fitMaxTokens(
@@ -765,29 +751,26 @@ function chatBodyForAnthropic(
     params.contextWindow,
     estimatePromptTokens(projected.messages, projected.tools),
   )
-  body.max_tokens = fitted ?? Math.min(requested, MIN_ANTHROPIC_MAX_TOKENS)
-  if (options.reasoningEffort !== undefined) {
-    body.thinking = options.reasoningEffort === 'none'
-      ? { type: 'disabled' }
-      : { type: 'enabled', budget_tokens: ANTHROPIC_THINKING_BUDGET }
+  body.max_tokens = fitted ?? requested
+  const effort = canonicalEffort(options.model,options.reasoningEffort)
+  if (effort !== undefined) {
+    if (effort==='none') body.thinking={type:'disabled'}
+    else if (anthropicEffortModel(options.model)) {
+      body.output_config={effort}
+      // Claude and MiniMax require adaptive thinking; DeepSeek supports enabled.
+      if (options.model.startsWith('deepseek-')) body.thinking={type:'enabled'}
+      else body.thinking={type:'adaptive'}
+    } else if (params.reasoningEfforts.includes('none')) {
+      // Only the previously evidenced binary gateway switch, not fake levels.
+      body.thinking={type:'enabled',budget_tokens:Math.min(ANTHROPIC_THINKING_BUDGET,Math.max(1,Number(body.max_tokens)-1))}
+    }
   }
   if (options.stop !== undefined && options.stop.length > 0) body.stop_sequences = options.stop
   return body
 }
 
-/**
- * Thinking budget sent when thinking is on.
- *
- * `budget_tokens` is advisory on this gateway — a 512 budget still produced
- * 1117 thinking characters — so the value is not a control knob, only the
- * switch that accompanies `type: 'enabled'`. It is set to the same quarter of
- * the window the other surfaces reserve for output, which keeps it legal when a
- * gateway does enforce the `budget < max_tokens` relation.
- */
+/** Legacy binary thinking switch budget, capped below the actual output cap. */
 const ANTHROPIC_THINKING_BUDGET = 4_096
-
-/** Smallest `max_tokens` sent when the window leaves no room to reserve. */
-const MIN_ANTHROPIC_MAX_TOKENS = 1_024
 
 /**
  * Post one body and name whatever went wrong in transport.

@@ -51,7 +51,7 @@ import { imageResolverOf } from './image-bytes.ts'
 import type { AttachmentsSeam } from './image-bytes.ts'
 import { homedir } from 'node:os'
 import type { TokenUsage } from '@deepseek-ai/dsh-llm'
-import { retainedReading } from './usage-contract.ts'
+import { retainedReading, quotaScopeOf } from './usage-contract.ts'
 import type { UsageSnapshot } from './usage-contract.ts'
 
 /** How often a failed quota read is retried before giving up for the session. */
@@ -258,14 +258,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
    * @param config - configuration the read was taken under.
    * @returns a stable string for the account inputs that decide the read.
    */
-  const usageSource = (config: OpenDesignConfig): string => [
-    String(config.useVelaCredential),
-    browserAccount(config) ? String(browserGeneration) : '',
-    config.sessionRef,
-    config.workspaceId,
-    config.apiKeyEnv,
-    ...(config.accounts ?? []).map((account) => `${account.apiKeyEnv}:${account.workspaceId ?? ''}`),
-  ].join('|')
+  const usageSource = (config: OpenDesignConfig): string => JSON.stringify([quotaScopeOf(config),browserAccount(config)?browserGeneration:0])
 
   let latestUsageRead = 0
   let latestUsageResult = 0
@@ -318,7 +311,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     if (browserAccount(config)) {
       // Both reads use the same captured grant; never borrow desktop quota.
       const grant = await browserGrantFor(browserStore, config)
-      const cached = catalogForConfig(config)?.coverage
+      const cached = catalogForConfig(liveCatalog?.scope===catalogScope(config)?{...config,catalogJson:liveCatalog.json}:config)?.coverage
       const model = grant && cached?.binding === grant.binding ? Object.keys(cached.models).find(id => coverageOf(cached,id)==='included') : undefined
       snapshot = await readBrowserQuota(grant,undefined,model)
       if ((await browserGrantFor(browserStore,current()))?.binding !== grant?.binding) return undefined
@@ -348,7 +341,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       lastGoodUsage = undefined
     } else if (usable(snapshot)) {
       lastGoodUsage = { source, snapshot }
-    } else if (lastGoodUsage !== undefined && lastGoodUsage.source === source && (!browserAccount(config) || snapshot.errorKind === 'network')) {
+    } else if (lastGoodUsage !== undefined && lastGoodUsage.source === source && (!browserAccount(config) || (snapshot.errorKind === 'network' && !snapshot.wallet && snapshot.windows.length===0))) {
       // Publish what was last known to be true. The page renders this as
       // "部分数据缺失" with the older `asOf`, and the composer pill adds that the
       // figures predate the failure — both states exist in the page for exactly
@@ -358,11 +351,11 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     // `asOf` says when the numbers were read; this says when a read last
     // finished. They differ when a failure kept the previous numbers, and the
     // page settles its refresh button on this one.
-    snapshot = { ...snapshot, attemptedAt: new Date().toISOString() }
+    snapshot = { ...snapshot, quotaScope:quotaScopeOf(config), attemptedAt: new Date().toISOString() }
     latestUsageResult = read
     usageRetry.dispose()
     pendingUsage = { source, snapshot, read }
-    usageThrottle.request(options.force === true)
+    usageThrottle.request(options.force === true || snapshot.errorKind==='auth' || snapshot.errorKind==='identity' || snapshot.errorKind==='permission')
     ctx.logger.info(`llm-opendesign-go: quota ${usage.describe(snapshot)}`)
     return snapshot
   }

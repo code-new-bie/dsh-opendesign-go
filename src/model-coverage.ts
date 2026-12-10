@@ -55,7 +55,7 @@ export function coverageDueIds(value: CoverageSnapshot | undefined, ids: readonl
   const due = ids.filter(id => force || !same || value?.retryIds?.includes(id) || !ageValid(coverageTime(value,id),COVERAGE_REFRESH_MS,now))
   // Clear the backlog before revisiting already-known models. Without this,
   // a deadline can repeatedly starve models near the end of the directory.
-  return !same || force ? due : [...due.filter(id => coverageOf(value,id,now)==='unknown'), ...due.filter(id => coverageOf(value,id,now)!=='unknown')]
+  return !same ? due : [...due.filter(id => coverageOf(value,id,now)==='unknown'), ...due.filter(id => coverageOf(value,id,now)!=='unknown')]
 }
 /** Failed attempts never extend the last successful per-model verification time. */
 export function reuseCoverage(previous: CoverageSnapshot | undefined, ids: readonly string[], binding: string, now = Date.now()): {models: Record<string,ModelCoverage>; verifiedAt: Record<string,string>; tier?: string} {

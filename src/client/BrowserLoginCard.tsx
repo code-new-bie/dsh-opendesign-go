@@ -72,6 +72,7 @@ export function BrowserLoginCard({ form, config, editable, active, call }: {
         { op: 'set', path: ['autoSwitch'], value: false },
         { op: 'set', path: ['useVelaCredential'], value: false },
         { op: 'set', path: ['usageJson'], value: '' },
+        { op: 'set', path: ['catalogJson'], value: '' },
         { op: 'set', path: ['alignBaselineJson'], value: '' },
         { op: 'set', path: ['refreshNonce'], value: String(Date.now()) },
       ])

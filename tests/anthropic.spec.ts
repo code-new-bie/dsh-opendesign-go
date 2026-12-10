@@ -401,8 +401,9 @@ describe('OpenDesignAdapter on the Anthropic surface', () => {
       model: MODEL,
       stream: true,
       system: '你是助手',
-      // `thinking`, not `reasoning_effort`: the latter was measured inert here.
-      thinking: { type: 'enabled', budget_tokens: 4096 },
+      // Official DeepSeek Messages effort field, not an invented token budget.
+      thinking: { type: 'enabled' },
+      output_config: { effort: 'high' },
       stop_sequences: ['END'],
       tools: [{ name: 'get_weather', description: '查天气', input_schema: { type: 'object' } }],
     })

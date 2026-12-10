@@ -8,6 +8,7 @@
  *
  * @module dsh-opendesign-go/usage-contract
  */
+import type { OpenDesignConfig } from './config-contract.ts';
 import type { UsageReport } from './usage-ledger.ts';
 export { windowLabel } from './client/usage-format.ts';
 /** How one quota window stands right now. */
@@ -61,6 +62,8 @@ export interface UsageSnapshot {
     readonly note?: string;
     /** Identifies a device reading without storing credentials. */
     readonly deviceBinding?: string;
+    /** Public account/source/workspace identity, never a credential value. */
+    readonly quotaScope?: string;
     /**
      * When the last read was *attempted*, ISO timestamp.
      *
@@ -119,3 +122,7 @@ export declare function parseUsage(raw: string | undefined): UsageSnapshot | und
  * @returns the last usable numbers, plus the failure that interrupted them.
  */
 export declare function retainedReading(lastGood: UsageSnapshot, failed: UsageSnapshot): UsageSnapshot;
+/** Shared scope for settings, composer and host. Excludes unrelated accounts. */
+export declare function quotaScopeOf(config: OpenDesignConfig): string;
+/** Old device readings without a binding are never current account data. */
+export declare function usageForConfig(config: OpenDesignConfig | undefined, binding?: string): UsageSnapshot | undefined;

@@ -24,7 +24,8 @@ import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selec
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { DISPLAY_NAME, PROVIDER_ID } from '../config-contract.ts'
 import type { OpenDesignConfig } from '../config-contract.ts'
-import { creditsToNumber, parseUsage } from '../usage-contract.ts'
+import { creditsToNumber, usageForConfig } from '../usage-contract.ts'
+import { catalogForConfig } from '../catalog.ts'
 import type { QuotaWindow, UsageSnapshot } from '../usage-contract.ts'
 import { barColor, compactWindowLabel, resetCountdown, windowLabel } from './usage-format.ts'
 import { Bar, Button, cx } from './ui/primitives.tsx'
@@ -143,7 +144,7 @@ export function ComposerUsagePill({ form, directory }: ComposerUsageInjected): R
     () => form.getSnapshot(),
   )
   const value = snapshot.value
-  const usage = useMemo(() => parseUsage(value?.usageJson), [value?.usageJson])
+  const usage = useMemo(() => usageForConfig(value,catalogForConfig(value)?.coverage?.binding),[value])
   const windows = useMemo(() => pillWindows(usage), [usage])
   const visible = ownedByThisProvider(selection)
     && (value?.enabled ?? true)
@@ -159,7 +160,7 @@ export function ComposerUsagePill({ form, directory }: ComposerUsageInjected): R
   const refresh = (): void => {
     const at = Date.now()
     setRefreshingSince(at)
-    void form.mutate([{ op: 'set', path: ['refreshNonce'], value: String(at) }]).catch((error: unknown) => {
+    void form.mutate([{ op: 'set', path: ['refreshNonce'], value: 'quota:'+at }]).catch((error: unknown) => {
       setRefreshingSince(undefined)
       console.error('llm-opendesign-go: could not request a quota refresh', error)
     })
@@ -174,7 +175,7 @@ export function ComposerUsagePill({ form, directory }: ComposerUsageInjected): R
     // A read that never lands would leave the button stuck; the wait is bounded
     // because the request is one CLI call, not a state to hold indefinitely.
     if (!refreshing) return undefined
-    const timer = setTimeout(() => { setRefreshingSince(undefined) }, 15_000)
+    const timer = setTimeout(() => { setRefreshingSince(undefined) }, 40_000)
     return () => { clearTimeout(timer) }
   }, [refreshing])
 

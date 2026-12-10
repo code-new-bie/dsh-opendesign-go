@@ -38,7 +38,7 @@ describe('browser device quota',()=>{
     expect(await readBrowserQuota(grant,wrong as unknown as typeof fetch)).toMatchObject({errorKind:'identity',windows:[]})
     expect(wrong).toHaveBeenCalledTimes(1)
     expect(await readBrowserQuota(grant,fixture(current,new Response(null,{status:401})) as unknown as typeof fetch)).toMatchObject({errorKind:'auth',windows:[]})
-    expect(await readBrowserQuota(grant,fixture(current,{...preflight,workspaceId:'other'}) as unknown as typeof fetch)).toMatchObject({errorKind:'response',windows:[]})
+    expect(await readBrowserQuota(grant,fixture(current,{...preflight,workspaceId:'other'}) as unknown as typeof fetch)).toMatchObject({errorKind:'identity',windows:[]})
   })
 })
 
@@ -60,4 +60,20 @@ it('does not try a model-scoped quota query after explicit authentication refusa
   const s=await readBrowserQuota(grant,f as unknown as typeof fetch,'deepseek-v4.1-flash')
   expect(s.errorKind).toBe('auth')
   expect(f).toHaveBeenCalledTimes(3)
+})
+
+it('accepts a model-less workspace-scoped quota response without redundant identity echoes',async()=>{
+  const s=await readBrowserQuota(grant,fixture(current,{codingPlan:{tier:'plus',windows:plan.windows},balanceUsd:'-0.25'}) as unknown as typeof fetch)
+  expect(s).toMatchObject({tier:'plus',eligible:true,wallet:{balanceUsd:'-0.25'},windows:[{durationSeconds:604800}]})
+  expect(s.error).toBeUndefined()
+})
+it('retains wallet data independently when the plan endpoint refuses access',async()=>{
+  const s=await readBrowserQuota(grant,fixture(current,new Response(null,{status:403}),{creditsPerUsd:10000,balances:{totalAvailableCredits:'12500'}}) as unknown as typeof fetch)
+  expect(s).toMatchObject({errorKind:'permission',windows:[],wallet:{balanceUsd:'1.25'}})
+  expect(s.error).toContain('套餐额度')
+})
+it('rejects explicit nested identity mismatches instead of borrowing a wallet',async()=>{
+  const s=await readBrowserQuota(grant,fixture(current,{codingPlan:{...plan,workspaceId:'other'},balanceUsd:'100'}) as unknown as typeof fetch)
+  expect(s).toMatchObject({errorKind:'identity',windows:[]})
+  expect(s.wallet).toBeUndefined()
 })

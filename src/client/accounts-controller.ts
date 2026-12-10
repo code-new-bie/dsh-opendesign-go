@@ -204,7 +204,8 @@ export function accountCommands(ctx: ClientContext): {
         if (next.length === 0) return 'rejected'
         const first = next[0]
         if (first === undefined) return 'rejected'
-        const result = await writeEntry({ accounts: next, apiKeyEnv: first.apiKeyEnv })
+        const nextSelected = next.some(row=>row.apiKeyEnv===selected)?selected:first.apiKeyEnv
+        const result = await writeEntry({ accounts: next, apiKeyEnv: nextSelected, ...(nextSelected===selected?{}:{usageJson:'',catalogJson:'',alignBaselineJson:''}) })
         if (result === 'applied') {
           try {
             unwrap(await credentials.unset(command.ref))
@@ -218,7 +219,8 @@ export function accountCommands(ctx: ClientContext): {
 
       if (command.kind === 'select') {
         if (!accounts.some((account) => account.apiKeyEnv === command.ref)) return 'rejected'
-        return await writeEntry({ apiKeyEnv: command.ref })
+        if (selected===command.ref) return 'applied'
+        return await writeEntry({ apiKeyEnv: command.ref, usageJson:'',catalogJson:'',alignBaselineJson:'' })
       }
 
       if (command.kind === 'rename') {
@@ -232,7 +234,7 @@ export function accountCommands(ctx: ClientContext): {
 
       if (command.kind === 'replace-key') {
         unwrap(await credentials.set(command.ref, command.key))
-        return 'applied'
+        return selected===command.ref?await writeEntry({usageJson:'',catalogJson:'',alignBaselineJson:'',refreshNonce:String(Date.now())}):'applied'
       }
 
       return await writeEntry({ autoSwitch: command.value })
