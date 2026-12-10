@@ -60,7 +60,7 @@ export declare function listSeedModels(provider: string): readonly {
     name: string;
     inputModalities?: readonly ModelModality[];
 }[];
-/** Where a catalog snapshot came from. */
+import type { CoverageSnapshot } from './model-coverage.ts';
 export type CatalogSource = 'gateway' | 'fallback';
 /** One reading of the models this account may use. */
 export interface CatalogSnapshot {
@@ -72,6 +72,7 @@ export interface CatalogSnapshot {
     readonly scope?: string;
     readonly accountRef?: string;
     readonly metadata?: Readonly<Record<string, GatewayModelMetadata>>;
+    readonly coverage?: CoverageSnapshot;
     /** Model ids in display order. Empty is a real answer, not a missing one. */
     readonly ids: readonly string[];
     /**

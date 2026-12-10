@@ -22,7 +22,7 @@ export interface ImageToolDependencies {
     /** Current plugin configuration; read per call so settings changes apply. */
     readonly config: () => OpenDesignConfig;
     /** Resolve one account's API key by credential reference. */
-    readonly resolveApiKey: (ref: string) => Promise<string | undefined>;
+    readonly resolveApiKey: (ref: string, config?: OpenDesignConfig, model?: string) => Promise<string | undefined>;
     /** Current attachment store, or undefined when none is mounted. */
     readonly attachments: () => AttachmentsSeam | undefined;
     /** Fetch implementation, injected so the call can be exercised without a gateway. */

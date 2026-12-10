@@ -38,6 +38,7 @@ export interface ImageGenerationRequest {
     readonly url: string;
     /** Validated credential. */
     readonly apiKey: string;
+    readonly workspaceHeaders?: Readonly<Record<string, string>>;
     /** Cancellation and deadline for the whole exchange. */
     readonly signal: AbortSignal;
     /** Fetch implementation, injected so the request can be exercised without a gateway. */
