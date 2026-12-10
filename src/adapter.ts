@@ -41,7 +41,7 @@ import type {
 import { catalogRowsOf, isImageModel, parseCatalog } from './catalog.ts'
 import { permitsModel, strictEntitlements } from './entitlement.ts'
 import { BROWSER_LOGIN_REF, browserAccount, deviceWorkspaceHeader } from './browser-account.ts'
-import { REASONING_EFFORTS, paramsOf, defaultEffortOf, canonicalEffort, binaryThinkingModel, officialEffortsOf } from './model-params.ts'
+import { REASONING_EFFORTS, paramsOf, defaultEffortOf, canonicalEffort, binaryThinkingModel, officialEffortsOf, protocolForModel } from './model-params.ts'
 import type { GatewayModelMetadata, ModelParamOverride, ModelParams } from './model-params.ts'
 import { estimatePromptTokens, fitMaxTokens } from './output-budget.ts'
 import { DISPLAY_NAME, ANTHROPIC_VERSION, type OpenDesignConfig, type ProtocolId } from './config-contract.ts'
@@ -277,7 +277,7 @@ export class OpenDesignAdapter extends LlmAdapter {
     // neighbour accepts — GLM answers 400 outside low/high/max, and Kimi stops at
     // xhigh — so a shared list both errored on some models and hid the top level
     // on others.
-    const reasoning = reasoningFor(model,params,config.protocol)
+    const reasoning = reasoningFor(model,params,protocolForModel(config.protocol,config.modelParams?.[model],row?.metadata))
     if (row === undefined) {
       // A model the catalog does not carry still resolves to itself: routing
       // accepts ids outside the snapshot, and the id may simply be newer than
@@ -425,7 +425,9 @@ export class OpenDesignAdapter extends LlmAdapter {
   }
 
   async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
-    const config = this.#options.config()
+    const current = this.#options.config()
+    const protocol = protocolForModel(current.protocol,current.modelParams?.[options.model],parseCatalog(current.catalogJson)?.metadata?.[options.model])
+    const config = {...current,protocol}
     // Account fallback is decided once, from the same configuration snapshot
     // every attempt shares: the selected account first, then the rest of the
     // list in order when auto-switch is on. Nothing re-reads the list mid-call,
