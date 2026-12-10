@@ -16,14 +16,17 @@ import * as LlmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
 import * as plugin from './lib/index.js'
 
 const provider = 'dsh-opendesign-go'
-const model = 'native-probe-model'
+const model = 'deepseek-v4.1-flash'
+const secondModel='native-probe-second-model'
+const secondKey='local-second-key'
 const key = 'local-probe-key'
 const seen = []
 const server = createServer(async (req,res) => {
   if (req.method === 'GET' && req.url === '/v1/models') {
-    if (req.headers.authorization !== 'Bearer '+key) { res.writeHead(401).end(); return }
+    const selected=req.headers.authorization==='Bearer '+key?model:req.headers.authorization==='Bearer '+secondKey?secondModel:undefined
+    if(selected===undefined){res.writeHead(401).end();return}
     res.writeHead(200,{'content-type':'application/json'})
-    res.end(JSON.stringify({object:'list',data:[{id:model,object:'model',owned_by:'probe'}]}))
+    res.end(JSON.stringify({object:'list',data:[{id:selected,object:'model',owned_by:'probe'}]}))
     return
   }
   if (req.method === 'POST' && req.url === '/v1/chat/completions') {
@@ -31,7 +34,7 @@ const server = createServer(async (req,res) => {
     for await (const part of req) raw += part
     const body = JSON.parse(raw)
     seen.push({authorization:req.headers.authorization,body})
-    const common = {id:'probe-1',object:'chat.completion.chunk',created:1,model}
+    const common = {id:'probe-1',object:'chat.completion.chunk',created:1,model:body.model}
     const events = [
       {...common,choices:[{index:0,delta:{role:'assistant',content:'hello'},finish_reason:null}]},
       {...common,choices:[{index:0,delta:{},finish_reason:'stop'}]},
@@ -47,6 +50,7 @@ const server = createServer(async (req,res) => {
 await new Promise(resolve => server.listen(0,'127.0.0.1',resolve))
 const baseURL = 'http://127.0.0.1:'+server.address().port+'/v1'
 process.env.OPENDESIGN_API_KEY = key
+process.env.OPENDESIGN_SECOND_KEY=secondKey
 const home=realpathSync(mkdtempSync(join(tmpdir(),'opendesign-native-probe-')))
 const dir=join(home,'profiles','test')
 initProfile(dir,['test-bundle'])
@@ -62,7 +66,7 @@ writeFileSync(join(bundle,'cordis.patch.yml'),JSON.stringify([{insert:[
   {id:'opendesign-go',name:'cordis:opendesign',config:{enabled:true,apiKeyEnv:'OPENDESIGN_API_KEY',baseURL,protocol:'chat',sessionRef:'',useVelaCredential:false}},
 ]}]))
 writeFileSync(join(dir,'cordis.yml'),'[]\n')
-const profile={name:'test',startedBundles:['test-bundle'],dir,patchPath:join(dir,'cordis.patch.yml'),installAnchor:join(home,'package.json'),cwd:home,home,overlays:[],telemetryDisabledEnv:undefined}
+const profile={name:'test',startedBundles:['test-bundle'],dir,patchPath:join(dir,'cordis.patch.yml'),installAnchor:join(home,'package.json'),cwd:home,home,overlays:[],overlayPaths:[],telemetryDisabledEnv:undefined}
 let ctx
 const waitFor=async(fn,message)=>{
   const deadline=Date.now()+15000
@@ -89,18 +93,28 @@ try {
   const metadata=await ctx.llm.resolveModelInfo(provider,model)
   assert.equal(metadata.id,model)
   const chunks=[]
-  for await (const chunk of ctx.llm.stream({provider,model,messages:[{role:'user',content:[{type:'text',text:'hi'}]}]})) chunks.push(chunk)
+  for await (const chunk of ctx.llm.stream({provider,model,maxTokens:32,reasoningEffort:'off',messages:[{role:'user',content:[{type:'text',text:'hi'}]}]})) chunks.push(chunk)
   assert(chunks.some(c=>c.type==='finish' && c.reason.kind==='stop'),JSON.stringify(chunks))
   assert.equal(seen.length,1)
   assert.equal(seen[0].authorization,'Bearer '+key)
   assert.equal(seen[0].body.model,model)
   assert.equal(seen[0].body.stream,true)
+  assert.equal(seen[0].body.reasoning_effort,'none')
+  assert.equal(seen[0].body.max_tokens,32)
   // Native edits are not overwritten on ordinary subscription refresh.
   await mutate('llm-pi-ai',[{op:'set',path:['providers',provider,'models', '0','maxTokens'],value:4096}])
   await waitFor(()=>route()?.models?.[0]?.maxTokens===4096,'native model tuning was not saved')
   await mutate('opendesign-go',[{op:'set',path:['refreshNonce'],value:'models:'+Date.now()}])
   await new Promise(r=>setTimeout(r,5500))
   assert.equal(route()?.models?.[0]?.maxTokens,4096)
+  // Switching accounts must replace the model membership and runtime key.
+  await mutate('opendesign-go',[{op:'set',path:['apiKeyEnv'],value:'OPENDESIGN_SECOND_KEY'}])
+  await waitFor(async()=>route()?.apiKeyEnv==='OPENDESIGN_SECOND_KEY'&&(await ctx.llm.listModels(provider)).map(m=>m.id).join(',')===secondModel,'account switch did not replace native catalog')
+  const nextChunks=[]
+  for await(const chunk of ctx.llm.stream({provider,model:secondModel,maxTokens:32,messages:[{role:'user',content:[{type:'text',text:'hi'}]}]})) nextChunks.push(chunk)
+  assert(nextChunks.some(c=>c.type==='finish'&&c.reason.kind==='stop'),JSON.stringify(nextChunks))
+  assert.equal(seen.at(-1).authorization,'Bearer '+secondKey)
+  assert.equal(seen.at(-1).body.model,secondModel)
   // User's native unrelated provider must survive plugin withdrawal.
   await mutate('llm-pi-ai',[{op:'set',path:['providers','unrelated'],value:{api:'openai-completions',baseURL,apiKeyEnv:'OPENDESIGN_API_KEY',models:[{id:'other'}]}}])
   await waitFor(()=>ctx.llm.listProviders().some(p=>p.id==='unrelated'),'unrelated vendor not registered')
@@ -108,7 +122,7 @@ try {
   await waitFor(()=>!ctx.llm.listProviders().some(p=>p.id===provider),'explicit disable did not remove native route')
   assert.equal(route(),undefined)
   assert(ctx.llm.listProviders().some(p=>p.id==='unrelated'))
-  console.log('native-provider-probe: real profile mutation, native streaming, user tuning, disable and isolation passed')
+  console.log('native-provider-probe: real profile mutation, native streaming, user tuning, account switch, disable and isolation passed')
 } finally {
   await ctx?.fiber.dispose()
   rmSync(home,{recursive:true,force:true})

@@ -12,9 +12,10 @@ describe('native provider configuration',()=>{
   it('uses the DSH custom provider contract, not a stream adapter',()=>{
     const p=nativeProfileOf(configured(),'OPENDESIGN_API_KEY')
     expect(p?.api).toBe('openai-completions')
+    expect(p?.compat).toEqual({maxTokensField:'max_tokens'})
     expect(p?.apiKeyEnv).toBe('OPENDESIGN_API_KEY')
     expect(p?.models.map(m=>m.id)).toEqual(['deepseek-v4.1-flash','glm-5.4'])
-    expect(p?.models[0]?.reasoningEfforts).toMatchObject({off:null,low:'low',high:'high',max:'max'})
+    expect(p?.models[0]?.reasoningEfforts).toMatchObject({off:'none',low:'low',high:'high',max:'max'})
     expect(p?.models[1]?.reasoningEfforts).toEqual({low:'low',high:'high',max:'max'})
   })
   it('never registers a disabled or missing scoped directory',()=>{

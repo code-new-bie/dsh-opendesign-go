@@ -289,8 +289,8 @@ export function OpenDesignSection({
             onChange={(next) => { void form.set('composerUsage', next) }}
           />
         </Row>
-        <Row
-          label="接口协议"
+        {!routeState?.registered && <Row
+          label="首次注入协议"
           hint="首次注入时采用此协议；已有厂商的实际协议和通用参数请在 DSH 设置 → 模型中编辑。"
         >
           <div className={styles.protocolPicker}>
@@ -305,7 +305,7 @@ export function OpenDesignSection({
               </Button>
             ))}
           </div>
-        </Row>
+        </Row>}
       </Card>
 
 

@@ -58,7 +58,7 @@ describe('ModelsCard catalog', () => {
     // cap, so a guessed number has to look different from a documented one.
     const html = render(catalog(['claude-sonnet-5.5']))
     expect(html).toContain('参数未收录')
-    expect(html).toContain('通用默认值')
+    expect(html).toContain('由宿主决定')
   })
 
   it('leaves a documented model unmarked', () => {
@@ -67,13 +67,14 @@ describe('ModelsCard catalog', () => {
     expect(html).not.toContain('参数未收录')
   })
 
-  it('shows the generic numbers rather than unknown, for an undocumented model', () => {
+  it('does not claim unknown model parameters are confirmed native values', () => {
     // The request path gives these models the generic defaults, so the page
     // claiming "未知" would describe a different behaviour than the one in use.
     const html = render(catalog(['claude-sonnet-5.5']))
-    expect(html).toContain('1.00M')
-    expect(html).toContain('128k')
-    expect(html).not.toContain('未知')
+    expect(html).toContain('未知')
+    expect(html).not.toContain('1.00M')
+    expect(html).not.toContain('128k')
+    expect(html).not.toContain('输出上限 max_tokens')
   })
 
   it('does not advertise bundled models before discovery', () => {

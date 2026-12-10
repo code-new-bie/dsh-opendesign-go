@@ -45,6 +45,11 @@ export function mergeNativeProfile(previous:Row|undefined, desired:NativeProvide
     }),
     headers,
   }
+  // Native protocol changes and compatible user knobs belong to DSH.
+  if(previous.api!==undefined&&previous.api!==desired.api){
+    if(previous.compat===undefined) delete result.compat
+    else result.compat=previous.compat
+  }else if(previous.compat!==undefined) result.compat={...desired.compat,...record(previous.compat)}
   if (modelOverrides!==undefined) result.modelOverrides=Object.fromEntries(Object.entries(modelOverrides).filter(([id])=>ids.has(id)))
   if (!Object.keys(headers).length) delete result.headers
   return result

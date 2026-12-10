@@ -23,6 +23,7 @@ export interface NativeProviderProfile {
   api: string
   models: NativeModelProfile[]
   headers?: Record<string, string>
+  compat?: { maxTokensField: 'max_tokens' }
 }
 const PROTOCOL: Record<ProtocolId, string> = {
   chat: 'openai-completions', responses: 'openai-responses', anthropic: 'anthropic-messages',
@@ -48,9 +49,9 @@ export function nativeProfileOf(config: OpenDesignConfig, ref: string, binding?:
     const contextWindow = override?.contextWindow ?? row.metadata?.contextWindow ?? known?.contextWindow
     const maxTokens = override?.maxTokens ?? row.metadata?.maxTokens ?? known?.maxTokens
     const input = row.metadata?.inputModalities ?? known?.inputModalities
-    const efforts = officialEffortsOf(row.id) ?? row.metadata?.reasoningEfforts
+    const efforts = (officialEffortsOf(row.id) ?? row.metadata?.reasoningEfforts)?.filter(level=>level!=='ultra')
     const reasoningEfforts = efforts === undefined ? undefined : efforts.some(level => level !== 'none')
-      ? Object.fromEntries(efforts.filter(level=>level!=='ultra').map(level => level === 'none' ? ['off',null] : [level,level]))
+      ? Object.fromEntries(efforts.map(level => level === 'none' ? ['off',protocol==='anthropic'?null:'none'] : [level,level]))
       : false as const
     return {
       id: row.id, name: row.name,
@@ -62,5 +63,6 @@ export function nativeProfileOf(config: OpenDesignConfig, ref: string, binding?:
   })
   const headers = deviceWorkspaceHeader(config)
   return {displayName:DISPLAY_NAME,apiKeyEnv:ref,baseURL:config.baseURL,api:PROTOCOL[protocol],models,
-    ...(Object.keys(headers).length ? {headers} : {})}
+    ...(Object.keys(headers).length ? {headers} : {}),
+    ...(protocol==='chat'?{compat:{maxTokensField:'max_tokens'}}:{})}
 }

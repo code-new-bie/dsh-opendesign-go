@@ -18,15 +18,7 @@ import type { ReactElement } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { catalogForConfig, catalogRowsOf, parseCatalog } from '../catalog.ts'
 import type { OpenDesignConfig } from '../config-contract.ts'
-import { PROTOCOL_IDS, PROTOCOL_LABELS } from '../config-contract.ts'
-import type { ModelProtocol } from '../model-params.ts'
-import { isModelProtocol, protocolForModel } from '../model-params.ts'
 import {
-  paramsOf,
-  MAX_CONTEXT_WINDOW,
-  MAX_MAX_TOKENS,
-  MIN_CONTEXT_WINDOW,
-  MIN_MAX_TOKENS,
   MODEL_DEFAULTS,
   isModelEnabled,
   parseEnabledModels,
@@ -83,7 +75,7 @@ export function ModelsCard({ form, config, editable }: {
   const [showBlocked, setShowBlocked] = useState(false)
   const strictMode = config !== undefined && strictEntitlements(config)
   const livePolicy = config !== undefined && browserAccount(config)
-  const allowedRows = rows.filter(row => config !== undefined && permitsModel(config, row.id))
+  const allowedRows = rows.filter(row => !row.imageGeneration && config !== undefined && permitsModel(config, row.id))
   const enabledCount = allowedRows.filter(row => isModelEnabled(row.id,enabled)).length
   const shownRows = rows.filter(row => {
     if (strictMode && !showBlocked && !allowedRows.includes(row)) return false
@@ -94,10 +86,6 @@ export function ModelsCard({ form, config, editable }: {
     if (filter === 'other') return row.imageGeneration !== true && (livePolicy ? coverageOf(catalog?.coverage,row.id) !== 'included' : subscriptionModelOf(row.id).kind !== 'coding')
     return true
   })
-  const [editing, setEditing] = useState<string | undefined>(undefined)
-  const [draftContext, setDraftContext] = useState('')
-  const [draftMax, setDraftMax] = useState('')
-  const [draftProtocol, setDraftProtocol] = useState<ModelProtocol | ''>('')
   const [error, setError] = useState<string | undefined>(undefined)
   const [notice, setNotice] = useState<string | undefined>(undefined)
 
@@ -142,53 +130,24 @@ export function ModelsCard({ form, config, editable }: {
       })
   }
 
-  /** Persist one model's overrides, or clear them when both are blank. */
-  const save = (model: string): void => {
-    setError(undefined)
-    setNotice(undefined)
-    const context = draftContext.trim()
-    const max = draftMax.trim()
-    const entry: { contextWindow?: number, maxTokens?: number, protocol?: ModelProtocol } = {}
-    if (draftProtocol !== '') entry.protocol = draftProtocol
-    if (context.length > 0) {
-      const parsed = Number(context)
-      if (!Number.isInteger(parsed) || parsed < MIN_CONTEXT_WINDOW || parsed > MAX_CONTEXT_WINDOW) {
-        setError(`上下文窗口需为 ${MIN_CONTEXT_WINDOW}–${MAX_CONTEXT_WINDOW} 之间的整数`)
-        return
-      }
-      entry.contextWindow = parsed
-    }
-    if (max.length > 0) {
-      const parsed = Number(max)
-      if (!Number.isInteger(parsed) || parsed < MIN_MAX_TOKENS || parsed > MAX_MAX_TOKENS) {
-        setError(`输出上限需为 ${MIN_MAX_TOKENS}–${MAX_MAX_TOKENS} 之间的整数`)
-        return
-      }
-      entry.maxTokens = parsed
-    }
-    const next = { ...overrides }
-    if (entry.contextWindow === undefined && entry.maxTokens === undefined && entry.protocol === undefined) delete next[model]
-    else next[model] = entry
-    void form.mutate([{ op: 'set', path: ['modelParamsJson'], value: JSON.stringify(next) }])
-      .then((accepted) => {
-        if (accepted === false) {
-          setError('宿主拒绝了这次修改')
-          return
-        }
-        setEditing(undefined)
-        setNotice(entry.contextWindow === undefined && entry.maxTokens === undefined && entry.protocol === undefined
-          ? `已恢复 ${model} 的默认参数`
-          : `已保存 ${model} 的参数`)
-      })
-      .catch((reason: unknown) => { setError(String(reason)) })
+  /** One-time migration for legacy per-model wire protocol overrides.
+   * Numeric overrides remain available for the first native profile import.
+   */
+  const clearLegacyProtocols = ():void => {
+    const next=Object.fromEntries(Object.entries(overrides).map(([id,{protocol:_protocol,...rest}])=>[id,rest]).filter(([,rest])=>Object.keys(rest).length>0))
+    void form.set('modelParamsJson',JSON.stringify(next)).then(ok=>{
+      if(ok===false)setError('宿主拒绝了协议迁移')
+      else setNotice('旧逐模型协议已清除；首次配置使用厂商协议')
+    }).catch((reason:unknown)=>setError(String(reason)))
   }
 
   return (
     <Card
       title="模型管理"
       actions={<><span className={styles.cap}>{rows.length} 个</span><Button disabled={!editable} onClick={refresh}>刷新模型</Button></>}
-      description={catalog === undefined ? (mismatched ? '账号已切换，请刷新目录。' : '尚未获取模型目录。') : catalog.error ?? '模型开关控制会话选择器，套餐规则同时约束实际请求。'}
+      description={catalog === undefined ? (mismatched ? '账号已切换，请刷新目录。' : '尚未获取模型目录。') : catalog.error ?? '模型列表按实际套餐权益同步至 DSH 原生厂商。通用参数请在 DSH 设置 → 模型中编辑。'}
     >
+      {Object.values(overrides).some(row=>row.protocol!==undefined)&&<div className={styles.editorFoot}><span className={styles.hint}>旧版本逐模型协议可能与原生单厂商协议冲突。</span><Button disabled={!editable} onClick={clearLegacyProtocols}>清除旧逐模型协议</Button></div>}
       <div className={styles.searchRow}>
         <Field label="搜索模型"><Input value={query} onChange={setQuery} placeholder="名称或模型 ID" /></Field>
       </div>
@@ -201,19 +160,10 @@ export function ModelsCard({ form, config, editable }: {
       <div className={styles.list}>
         {shownRows.map((model) => {
           const base = Object.hasOwn(MODEL_DEFAULTS, model.id) ? MODEL_DEFAULTS[model.id] : undefined
-          // A model the gateway grants but this build has no documentation for:
-          // its numbers below are estimates, and the row says so.
-          const undocumented = base === undefined
-          // Shown numbers follow the same fallback the request path uses, so the
-          // page cannot claim "unknown" for a model that is actually callable
-          // with the generic defaults.
-          const effective = paramsOf(model.id, undefined, model.metadata)
-          const override = overrides[model.id]
-          const resolved = paramsOf(model.id, overrides, model.metadata)
-          const context = resolved.contextWindow
-          const max = resolved.maxTokens
-          const isEditing = editing === model.id
-          const permitted = config !== undefined && permitsModel(config, model.id)
+          const context = model.metadata?.contextWindow ?? base?.contextWindow
+          const max = model.metadata?.maxTokens ?? base?.maxTokens
+          const undocumented = context===undefined || max===undefined
+          const permitted = model.imageGeneration!==true && config !== undefined && permitsModel(config, model.id)
           const strict = config !== undefined && strictEntitlements(config)
           const on = permitted && isModelEnabled(model.id, enabled)
           const billing = subscriptionModelOf(model.id)
@@ -227,7 +177,7 @@ export function ModelsCard({ form, config, editable }: {
                   <div className={styles.modelText}>
                     <span className={styles.modelName}>{model.name}{model.metadata?.isDefault && ' · 网关默认'}</span>
                     <span className={styles.modelId}>{model.id}</span>
-                    <span className={styles.modelId}>{strict ? (livePolicy ? actualCoverage === 'included' ? cachedCoverage ? '套餐覆盖 · 缓存' : '套餐覆盖' : actualCoverage === 'not-included' ? '非套餐覆盖 · 已拦截' : '权益待核实 · 已拦截' : permitted ? '套餐已确认' : '未通过确认 · 已拦截') : '目录可见 · 权益未验证'}{billing.kind === 'coding' ? ` · 参考倍率 ${billing.multiplier}×` : ''}</span>
+                    <span className={styles.modelId}>{model.imageGeneration ? '生图目录 · 不注入会话厂商' : strict ? (livePolicy ? actualCoverage === 'included' ? cachedCoverage ? '套餐覆盖 · 缓存' : '套餐覆盖' : actualCoverage === 'not-included' ? '非套餐覆盖 · 已拦截' : '权益待核实 · 已拦截' : permitted ? '套餐已确认' : '未通过确认 · 已拦截') : '目录可见 · 权益未验证'}{billing.kind === 'coding' ? ` · 参考倍率 ${billing.multiplier}×` : ''}</span>
                   </div>
                 </div>
                 {/* A generation model has no context window, no max_tokens and
@@ -238,79 +188,12 @@ export function ModelsCard({ form, config, editable }: {
                     <span className={styles.modelMeta}>
                       窗口 {context === undefined ? '未知' : tokens(context)}
                       {' · '}输出 {max === undefined ? '未知' : tokens(max)}
-                      {override?.protocol !== undefined && <span className={styles.protocolTag}>{PROTOCOL_LABELS[protocolForModel(config?.protocol ?? 'chat',override,model.metadata)]}</span>}
-                      {override !== undefined && <span className={styles.edited}>（已改）</span>}
-                      {undocumented && <span className={styles.generic}>{model.metadata ? '参考参数' : '参数未收录 · 通用默认值'}</span>}
+                      {undocumented && <span className={styles.generic}>参数未收录 · 由宿主决定</span>}
                     </span>
-                    <Button
-                      disabled={!editable}
-                      onClick={() => {
-                        if (isEditing) {
-                          setEditing(undefined)
-                          return
-                        }
-                        // Prefill the effective value so the box shows what is
-                        // actually in use; leaving the fallback in the
-                        // placeholder made an empty box look like "unset" even
-                        // when a default applied.
-                        setDraftContext(String(override?.contextWindow ?? effective.contextWindow))
-                        setDraftMax(String(override?.maxTokens ?? effective.maxTokens))
-                        setDraftProtocol(override?.protocol ?? '')
-                        setError(undefined)
-                        setNotice(undefined)
-                        setEditing(model.id)
-                      }}
-                    >
-                      {isEditing ? '收起' : '参数'}
-                    </Button>
                   </div>
                 )}
               </div>
 
-              {model.imageGeneration !== true && undocumented && isEditing && (
-                <p className={styles.hint}>
-                  插件未收录该模型的已验证规格。{model.metadata ? '优先采用网关声明，缺失字段使用通用默认值。' : '上面是通用默认值（上下文 1M、输出 128K；未知思考等级不猜测）。'}
-                  请按厂商文档核对后点「改参数」修改。
-                </p>
-              )}
-              {model.imageGeneration !== true && isEditing && (
-                <div className={styles.editor}>
-                  <span className={styles.hint}>网关声明：窗口 {model.metadata?.contextWindow ? tokens(model.metadata.contextWindow) : "未提供"} · 输入预算 {model.metadata?.contextBudget ? tokens(model.metadata.contextBudget) : "未提供"} · 输出预算 {model.metadata?.maxTokens ? tokens(model.metadata.maxTokens) : "未提供"}。与插件实际参数可能不同。</span>
-                  <div className={styles.editorFoot}>
-                    <span className={styles.cap}>总窗口档位</span>
-                    {Array.from(new Set([Math.floor(effective.contextWindow / 4), Math.floor(effective.contextWindow / 2), effective.contextWindow])).filter(n => n >= MIN_CONTEXT_WINDOW).map(n => <Button key={n} variant={draftContext === String(n) ? 'primary' : 'ghost'} onClick={() => setDraftContext(String(n))}>{tokens(n)}</Button>)}
-                  </div>
-                  <Field label="接口协议">
-                    <select className={styles.protocolSelect} value={draftProtocol} onChange={event=>{const next=event.currentTarget.value;if(next===''||isModelProtocol(next))setDraftProtocol(next)}}>
-                      <option value="">继承全局设置（{PROTOCOL_LABELS[config?.protocol ?? 'chat']}）</option>
-                      <option value="auto">自动匹配（有网关声明时优先）</option>
-                      {PROTOCOL_IDS.map(id=><option key={id} value={id}>{PROTOCOL_LABELS[id]}</option>)}
-                    </select>
-                  </Field>
-                  <div className={styles.editorRow}>
-                    <Field label="上下文窗口">
-                      <Input
-                        type="number"
-                        value={draftContext}
-                        placeholder={String(effective.contextWindow)}
-                        onChange={setDraftContext}
-                      />
-                    </Field>
-                    <Field label="输出上限 max_tokens">
-                      <Input
-                        type="number"
-                        value={draftMax}
-                        placeholder={String(effective.maxTokens)}
-                        onChange={setDraftMax}
-                      />
-                    </Field>
-                  </div>
-                  <div className={styles.editorFoot}>
-                    <Button variant="primary" onClick={() => { save(model.id) }}>保存</Button>
-                    <span className={styles.cap}>数值留空恢复默认；协议选择继承全局</span>
-                  </div>
-                </div>
-              )}
             </div>
           )
         })}
