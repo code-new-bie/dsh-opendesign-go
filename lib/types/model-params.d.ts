@@ -116,7 +116,7 @@ export declare function paramsOf(model: string, overrides: Readonly<Record<strin
 /** Shared labels only; capabilities come from each exact model, never this union. */
 export declare const REASONING_EFFORTS: readonly [{
     readonly id: "none";
-    readonly name: "none";
+    readonly name: "off";
 }, {
     readonly id: "minimal";
     readonly name: "minimal";
