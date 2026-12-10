@@ -1,7 +1,8 @@
 /** Read-only official control-plane queries. No inference, no reservation. */
 import type { BrowserGrant } from './browser-grant.ts'
-import { verifyDeviceWorkspace } from './browser-grant.ts'
+import { verifyDeviceWorkspace, WorkspaceVerificationError, transientHttp } from './browser-grant.ts'
 import type { CoverageSnapshot, ModelCoverage } from './model-coverage.ts'
+import { coverageDueIds, reuseCoverage } from './model-coverage.ts'
 const BASE = 'https://amr-api.open-design.ai/api/v1'
 const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 
@@ -18,35 +19,80 @@ export function parsePreflight(value: unknown, grant: Pick<BrowserGrant,'workspa
   return {coverage: included ? 'included' : 'not-included', ...(tier === undefined ? {} : {tier})}
 }
 
-export async function readModelCoverage(grant: BrowserGrant, ids: readonly string[], signal: AbortSignal, fetcher: typeof fetch = fetch): Promise<CoverageSnapshot> {
-  const checkedAt = new Date().toISOString()
-  const models: Record<string, ModelCoverage> = Object.create(null)
+export async function readModelCoverage(
+  grant: BrowserGrant,
+  ids: readonly string[],
+  signal: AbortSignal,
+  fetcher: typeof fetch = fetch,
+  options: { previous?: CoverageSnapshot | undefined; force?: boolean } = {},
+): Promise<CoverageSnapshot> {
+  const now = Date.now()
+  const checkedAt = new Date(now).toISOString()
   const unique = [...new Set(ids)].slice(0,1000)
-  for (const id of unique) models[id] = 'unknown'
-  const deadline = AbortSignal.any([signal, AbortSignal.timeout(60_000)])
-  // Reconfirm the active workspace and member before trusting preflight results.
+  const previous = options.previous?.binding === grant.binding ? options.previous : undefined
+  const targets = coverageDueIds(previous,unique,grant.binding,options.force,now)
+  const cache = reuseCoverage(previous,unique,grant.binding,now)
+  const {models,verifiedAt} = cache
+  const pending = new Set(targets)
+  const invalid = (error: string): CoverageSnapshot => ({
+    checkedAt,binding:grant.binding,models:Object.fromEntries(unique.map(id=>[id,'unknown' as const])),
+    verifiedAt:{},retryIds:unique,status:'invalid',error,
+  })
+  const snapshot = (tier: string | undefined, error?: string): CoverageSnapshot => ({
+    checkedAt,binding:grant.binding,models,verifiedAt,retryIds:[...pending],
+    status: pending.size > 0 ? 'partial' : 'complete',
+    ...(tier === undefined ? {} : {tier}),
+    ...(error === undefined ? {} : {error}),
+  })
+  if (signal.aborted) return invalid('权益核验已取消')
+  if (targets.length === 0) return snapshot(cache.tier)
+  const deadline = AbortSignal.any([signal,AbortSignal.timeout(60_000)])
   try {
-    const scope = await verifyDeviceWorkspace(grant, deadline, fetcher)
-    if (scope.workspaceId !== grant.workspaceId || scope.memberId !== grant.memberId) return {checkedAt,binding:grant.binding,models}
-  } catch { return {checkedAt,binding:grant.binding,models} }
+    const scope = await verifyDeviceWorkspace(grant,deadline,fetcher)
+    if (scope.workspaceId !== grant.workspaceId || scope.memberId !== grant.memberId) return invalid('工作空间或成员已变化')
+  } catch (error) {
+    if (signal.aborted) return invalid('权益核验已取消')
+    return error instanceof WorkspaceVerificationError && error.kind === 'transient'
+      ? snapshot(cache.tier,'工作空间查询超时或暂时不可用，保留未过期的同身份缓存')
+      : invalid('工作空间或授权无效，已清除权益')
+  }
   let next = 0
+  let fatal = false
   const tiers = new Set<string>()
-  await Promise.all(Array.from({length:Math.min(3,unique.length)}, async () => {
-    while (!deadline.aborted && next < unique.length) {
-      const id = unique[next++]
+  const confirmed = new Set<string>()
+  const clear = (id: string) => { models[id] = 'unknown'; delete verifiedAt[id] }
+  await Promise.all(Array.from({length:Math.min(3,targets.length)},async()=>{
+    while (!deadline.aborted && !fatal && next < targets.length) {
+      const id = targets[next++]
       if (id === undefined) break
       const url = `${BASE}/workspaces/${encodeURIComponent(grant.workspaceId)}/billing/preflight?modelId=${encodeURIComponent(id)}`
+      const requestSignal = AbortSignal.any([deadline,AbortSignal.timeout(10_000)])
       try {
-        const response = await fetcher(url, {method:'GET',redirect:'error',credentials:'omit',headers:{authorization:`Bearer ${grant.controlKey}`,accept:'application/json'},signal:AbortSignal.any([deadline,AbortSignal.timeout(12_000)])})
-        if (!response.ok || response.redirected || (response.url && response.url !== url)) continue
-        const row = parsePreflight(await response.json(),grant,id)
-        if (row === undefined) continue
+        const response = await fetcher(url,{method:'GET',redirect:'error',credentials:'omit',headers:{authorization:`Bearer ${grant.controlKey}`,accept:'application/json'},signal:requestSignal})
+        if (response.status === 401 || response.status === 403 || response.redirected || (response.url && response.url !== url)) { fatal = true; break }
+        if (!response.ok) { if (!transientHttp(response.status)) clear(id); continue }
+        let value: unknown
+        try { value = await response.json() } catch { if (!requestSignal.aborted) clear(id); continue }
+        // A response that explicitly belongs to a different identity invalidates the entire batch.
+        if (object(value) && ((value.workspaceId !== undefined && value.workspaceId !== grant.workspaceId) ||
+          (value.workspaceMemberId !== undefined && value.workspaceMemberId !== grant.memberId) ||
+          (object(value.codingPlan) && value.codingPlan.workspaceId !== undefined && value.codingPlan.workspaceId !== grant.workspaceId))) { fatal = true; break }
+        const row = parsePreflight(value,grant,id)
+        if (!row) { clear(id); continue }
         models[id] = row.coverage
+        verifiedAt[id] = checkedAt
+        confirmed.add(id)
+        pending.delete(id)
         if (row.tier) tiers.add(row.tier)
-      } catch { /* unknown, never promote a failed check */ }
+        if (tiers.size > 1) { fatal = true; break }
+      } catch { /* Only transport errors keep old verification times. */ }
     }
   }))
-  if (signal.aborted || tiers.size > 1) for (const id of unique) models[id] = 'unknown'
-  const tier = !signal.aborted && tiers.size === 1 ? [...tiers][0] : undefined
-  return {checkedAt,binding:grant.binding,models,...(tier === undefined ? {} : {tier})}
+  if (signal.aborted || fatal) return invalid(signal.aborted ? '权益核验已取消' : '授权失效或权益身份/档位不一致，已清除权益')
+  const tier = [...tiers][0] ?? cache.tier
+  // A changed plan invalidates previous unrefreshed rows, even during an incremental retry.
+  if (cache.tier && tier && cache.tier !== tier) {
+    for (const id of unique) if (!confirmed.has(id)) { clear(id); pending.add(id) }
+  }
+  return snapshot(tier,pending.size ? '部分权益未能核验；临时错误仅复用未过期的同身份缓存' : undefined)
 }
