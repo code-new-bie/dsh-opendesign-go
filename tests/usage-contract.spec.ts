@@ -3,8 +3,11 @@ import {
   creditsToNumber,
   percentUsedOf,
   retainedReading,
+  quotaScopeOf,
+  usageForConfig,
   windowLabel,
 } from '../src/usage-contract.ts'
+import type { OpenDesignConfig } from '../src/config-contract.ts'
 import type { QuotaWindow, UsageSnapshot } from '../src/usage-contract.ts'
 
 describe('windowLabel', () => {
@@ -133,5 +136,22 @@ describe('snapshot vocabulary', () => {
     }
     expect(snapshot.windows).toHaveLength(1)
     expect(snapshot.wallet?.balanceUsd).toBe('1.50')
+  })
+})
+
+describe('shared account quota view',()=>{
+  const device={apiKeyEnv:'OPENDESIGN_BROWSER_LOGIN',workspaceId:'workspace-a',accounts:[],baseURL:'https://amr-link.open-design.ai/v1',sessionRef:'',useVelaCredential:false,usageJson:''} as unknown as OpenDesignConfig
+  const snapshot={asOf:'2026-12-10T00:00:00Z',tier:'plus',eligible:true,windows:[],wallet:{balanceUsd:'2'},deviceBinding:'binding-a',quotaScope:quotaScopeOf(device)}
+  it('never displays a device quota for another account, workspace or binding',()=>{
+    const config={...device,usageJson:JSON.stringify(snapshot)}
+    expect(usageForConfig(config,'binding-a')?.wallet?.balanceUsd).toBe('2')
+    expect(usageForConfig(config,'binding-b')).toBeUndefined()
+    expect(usageForConfig({...config,workspaceId:'workspace-b'})).toBeUndefined()
+    expect(usageForConfig({...config,apiKeyEnv:'MANUAL_KEY'})).toBeUndefined()
+  })
+  it('shows a scoped missing-authorization error but not legacy console data',()=>{
+    const err={asOf:snapshot.asOf,tier:'',eligible:false,windows:[],error:'未找到授权'}
+    expect(usageForConfig({...device,usageJson:JSON.stringify(err)})).toBeUndefined()
+    expect(usageForConfig({...device,usageJson:JSON.stringify({...err,quotaScope:quotaScopeOf(device)})})?.error).toBe('未找到授权')
   })
 })
