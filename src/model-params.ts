@@ -269,14 +269,14 @@ function clamp(value: number | undefined, fallback: number, min: number, max: nu
 
 /** Shared labels only; capabilities come from each exact model, never this union. */
 export const REASONING_EFFORTS = [
-  { id: 'none', name: '关闭' },
-  { id: 'minimal', name: '最低' },
-  { id: 'low', name: '低' },
-  { id: 'medium', name: '中' },
-  { id: 'high', name: '高' },
-  { id: 'xhigh', name: '极高' },
-  { id: 'ultra', name: 'Ultra' },
-  { id: 'max', name: '最高' },
+  { id: 'none', name: 'none' },
+  { id: 'minimal', name: 'minimal' },
+  { id: 'low', name: 'low' },
+  { id: 'medium', name: 'medium' },
+  { id: 'high', name: 'high' },
+  { id: 'xhigh', name: 'xhigh' },
+  { id: 'ultra', name: 'ultra' },
+  { id: 'max', name: 'max' },
 ] as const
 
 /** Reasoning effort used when a caller omits one. */
