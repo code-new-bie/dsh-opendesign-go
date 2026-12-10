@@ -193,6 +193,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       ctx.logger.warn(`llm-opendesign-go: updateJson is still not cached after ${attempts} attempts`)
     },
   })
+  const usageRetry = createCacheRetry({ delays: CACHE_RETRY_MS, onGiveUp: () => ctx.logger.warn('llm-opendesign-go: quota cache write not confirmed') })
   const catalogRetry = createCacheRetry({
     delays: CACHE_RETRY_MS,
     onRetry: (delayMs, attempt) => {
@@ -204,6 +205,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   })
   ctx.effect(() => () => {
     diagnosticsRetry.dispose()
+    usageRetry.dispose()
     updateRetry.dispose()
     catalogRetry.dispose()
   })
@@ -265,6 +267,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     ...(config.accounts ?? []).map((account) => `${account.apiKeyEnv}:${account.workspaceId ?? ''}`),
   ].join('|')
 
+  let latestUsageRead = 0
   const usageThrottle = createThrottle({
     intervalMs: PUBLISH_MIN_INTERVAL_MS,
     clock: systemClock,
@@ -278,7 +281,10 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       if (write === undefined) return
       // Refusals are left to the next poll: this field is republished by the
       // quota timer, so a missed write costs one interval rather than sticking.
-      void write('usageJson', JSON.stringify(snapshot))
+      const json = JSON.stringify(snapshot)
+      const reading = latestUsageRead
+      void usageRetry.publish(() => ({fingerprint:json,json}), value =>
+        reading === latestUsageRead && pending.source === usageSource(current()) ? write('usageJson',value) : Promise.resolve(false))
     },
   })
   ctx.effect(() => () => { usageThrottle.dispose() })
@@ -306,12 +312,15 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   const refreshUsage = async (options: { force?: boolean } = {}): Promise<UsageSnapshot | undefined> => {
     const config = current()
     const source = usageSource(config)
+    const read = ++latestUsageRead
+    usageRetry.dispose()
     let snapshot: UsageSnapshot
     if (browserAccount(config)) {
       // Both reads use the same captured grant; never borrow desktop quota.
       const grant = await browserGrantFor(browserStore, config)
       snapshot = await readBrowserQuota(grant)
       if ((await browserGrantFor(browserStore,current()))?.binding !== grant?.binding) return undefined
+      if (grant) snapshot = {...snapshot, deviceBinding:grant.binding}
     } else if (config.useVelaCredential) {
       const vela = locateVela()
       if (vela === undefined) {
@@ -332,7 +341,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     } else {
       snapshot = await usage.read()
     }
-    if (source !== usageSource(current())) return undefined
+    if (read !== latestUsageRead || source !== usageSource(current())) return undefined
     if (snapshot.errorKind === 'auth' || snapshot.errorKind === 'identity' || snapshot.errorKind === 'permission') {
       lastGoodUsage = undefined
     } else if (usable(snapshot)) {
@@ -374,7 +383,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
    * @returns the reading, when one was attempted.
    */
   const refreshIfConfigured = async (options: { force?: boolean } = {}): Promise<UsageSnapshot | undefined> => {
-    if (!wantsUsage()) return undefined
+    if (!wantsUsage() || (browserAccount(current()) && browserStore === undefined)) return undefined
     try {
       return await refreshUsage(options)
     } catch (error) {
@@ -383,7 +392,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     }
   }
 
-  void refreshIfConfigured()
+  if (!browserAccount(current())) void refreshIfConfigured()
 
   /**
    * Read which models this account may use and publish the answer.
@@ -582,6 +591,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     JSON.stringify([usageSource(config), config.refreshNonce])
   let lastUsageKey = quotaKey(current())
   let retries = 0
+  let nextQuotaRecovery = 0
   /** Read once, recording whether the result was usable. */
   const tick = (force: boolean): void => {
     const config = current()
@@ -591,18 +601,21 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       lastUsageKey = key
       retries = 0
     }
-    if (!force && !readDue({
+    if (!force && !browserAccount(config) && !readDue({
       changed,
       retries,
       maxRetries: MAX_USAGE_RETRIES,
       wantsUsage: wantsUsage(),
     })) return
+    if (!changed && browserAccount(config) && retries >= MAX_USAGE_RETRIES && Date.now() < nextQuotaRecovery) return
     if (!changed) retries += 1
     // A configuration change — including the refresh button's nonce — means
     // someone is waiting on this number, so it is published at once instead of
     // waiting out the publish throttle.
     void refreshIfConfigured({ force: changed }).then((snapshot) => {
+      if (key !== quotaKey(current())) return
       retries = nextRetries(retries, usable(snapshot))
+      if (retries >= MAX_USAGE_RETRIES) nextQuotaRecovery = Date.now() + 5 * 60_000
     })
   }
 
@@ -1072,6 +1085,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       }
     })
     syncRoute()
+    if (browserAccount(current())) void refreshIfConfigured({force:true})
   })
   // An environment-backed key can be available before the credentials service
   // mounts. Start immediately; a later injection supersedes this generation.
