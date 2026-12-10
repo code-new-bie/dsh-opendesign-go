@@ -27,18 +27,18 @@ describe('gateway model defaults', () => {
     // accepted, so that field is broadcast metadata rather than a limit. The
     // shared system_fingerprint that once proved the pass-through is now an
     // empty string on both ids, so behaviour is the standing evidence.
-    expect(MODEL_DEFAULTS['deepseek-v4.1-flash']?.contextWindow).toBe(1_000_000)
-    expect(MODEL_DEFAULTS['deepseek-v4.1-flash']?.maxTokens).toBe(384_000)
+    expect(MODEL_DEFAULTS['deepseek-v4.1-flash']?.contextWindow).toBe(1_048_576)
+    expect(MODEL_DEFAULTS['deepseek-v4.1-flash']?.maxTokens).toBe(393_216)
     // The slow tier mirrors the same vendor row; DeepSeek documents neither, so
     // the 384000 here was confirmed by sending it (accepted, HTTP 200).
-    expect(MODEL_DEFAULTS['deepseek-v4.1-flash-eco']?.maxTokens).toBe(384_000)
-    expect(MODEL_DEFAULTS['deepseek-v4-pro']?.maxTokens).toBe(384_000)
+    expect(MODEL_DEFAULTS['deepseek-v4.1-flash-eco']?.maxTokens).toBe(393_216)
+    expect(MODEL_DEFAULTS['deepseek-v4-pro']?.maxTokens).toBe(393_216)
   })
 
   it('gives the retired DeepSeek ids the limits of the model that serves them', () => {
     // The docs state both ids now route to DeepSeek-V4.1-Flash-1017.
-    expect(MODEL_DEFAULTS['deepseek-v4-flash']?.maxTokens).toBe(384_000)
-    expect(MODEL_DEFAULTS['deepseek-v4-flash-vision-exp']?.maxTokens).toBe(384_000)
+    expect(MODEL_DEFAULTS['deepseek-v4-flash']?.maxTokens).toBe(393_216)
+    expect(MODEL_DEFAULTS['deepseek-v4-flash-vision-exp']?.maxTokens).toBe(393_216)
   })
 
   it('matches the published output limit for each vendor', () => {
@@ -151,8 +151,8 @@ describe('paramsOf', () => {
     expect(paramsOf('deepseek-v4.1-flash', undefined, meta)).toBe(MODEL_DEFAULTS['deepseek-v4.1-flash'])
   })
   it('returns the default when nothing is overridden', () => {
-    expect(paramsOf('deepseek-v4.1-flash', {})?.maxTokens).toBe(384_000)
-    expect(paramsOf('deepseek-v4.1-flash', undefined)?.maxTokens).toBe(384_000)
+    expect(paramsOf('deepseek-v4.1-flash', {})?.maxTokens).toBe(393_216)
+    expect(paramsOf('deepseek-v4.1-flash', undefined)?.maxTokens).toBe(393_216)
   })
 
   it('applies an override in range', () => {
@@ -161,12 +161,12 @@ describe('paramsOf', () => {
 
   it('ignores an out-of-range override instead of clamping it', () => {
     // Clamping would make the page claim a value the user never entered.
-    expect(paramsOf('deepseek-v4.1-flash', { 'deepseek-v4.1-flash': { maxTokens: 0 } })?.maxTokens).toBe(384_000)
-    expect(paramsOf('deepseek-v4.1-flash', { 'deepseek-v4.1-flash': { contextWindow: MAX_CONTEXT_WINDOW + 1 } })?.contextWindow).toBe(1_000_000)
+    expect(paramsOf('deepseek-v4.1-flash', { 'deepseek-v4.1-flash': { maxTokens: 0 } })?.maxTokens).toBe(393_216)
+    expect(paramsOf('deepseek-v4.1-flash', { 'deepseek-v4.1-flash': { contextWindow: MAX_CONTEXT_WINDOW + 1 } })?.contextWindow).toBe(1_048_576)
   })
 
   it('keeps the default for a non-finite override', () => {
-    expect(paramsOf('deepseek-v4.1-flash', { 'deepseek-v4.1-flash': { maxTokens: Number.NaN } })?.maxTokens).toBe(384_000)
+    expect(paramsOf('deepseek-v4.1-flash', { 'deepseek-v4.1-flash': { maxTokens: Number.NaN } })?.maxTokens).toBe(393_216)
   })
 
   it('returns generic defaults for an unknown model instead of nothing', () => {
