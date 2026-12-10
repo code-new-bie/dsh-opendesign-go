@@ -8,24 +8,21 @@
 
 ## 安装与更新
 
-推荐 DSH 0.2.2-rc.5 或以上，正式安装使用市场或 Release 中的固定 Git 提交。
-
-1. 在 DSH「插件 → 实验性插件」启用「自定义插件索引」（如尚未启用）。
-2. 在「发现 → 添加索引源」粘贴：
-
-```text
-https://raw.githubusercontent.com/code-new-bie/dsh-opendesign-go/market/market.json
-```
-
-3. 搜索 **OpenDesign Go**，首次安装点击「安装」，后续点击「更新」。宿主自动处理固定 Git 提交与支持的升级恢复流程。
-
-备用首次安装地址：
+推荐 DSH 0.2.2-rc.5 或以上。在 DSH 插件管理器输入：
 
 ```text
 github:code-new-bie/dsh-opendesign-go
 ```
 
-已有浮动 Git、TGZ、npm 或不同仓库来源的安装，可能需要备份后一次性迁移到市场安装；不要重复添加同名包或关闭供应链检查。详见 [安装与升级](docs/install-upgrade.md) 和 [正式版本](https://github.com/code-new-bie/dsh-opendesign-go/releases)。
+main 包含已验证的预编译产物，无需本地构建。后续可尝试使用同一地址覆盖安装（与 ZCode 插件相同）；是否允许覆盖由宿主 HMR、已保存的安装来源及包管理器决定。如果提示 already-installed，使用宿主原生更新，不关闭供应链检查，不更改包名或绕过宿主门禁。
+
+可选：使用 DSH 自定义插件索引，安装并通过发现页原生更新：
+
+```text
+https://raw.githubusercontent.com/code-new-bie/dsh-opendesign-go/market/market.json
+```
+
+固定提交与 TGZ 可在 [正式 Release](https://github.com/code-new-bie/dsh-opendesign-go/releases) 获取。已有不同来源的安装，参见 [安装与升级](docs/install-upgrade.md)；不要删除凭据。
 
 ## 快速开始
 
@@ -50,7 +47,7 @@ github:code-new-bie/dsh-opendesign-go
 ### 额度与权益
 
 - 浏览器账号使用官方设备控制面；手动账号可选本机 `vela` 或旧控制台会话。接口未提供额度时不编造数字。
-- 权益每 30 分钟增量刷新，逐模型成功缓存最长 24 小时；优先重查未核实模型。临时故障有限期复用同身份缓存，明确授权拒绝或身份变化立即失效。
+- 权益每 30 分钟增量刷新，逐模型成功缓存最长 24 小时；普通模型同步复用新鲜核验结果，刷新权益才进行全量核验。最多 6 路并发，收到 HTTP 429 后停止派发剩余请求。临时故障有限期复用同身份缓存，明确授权拒绝或身份变化立即失效。
 - 模型目录、套餐覆盖、可调用性是不同概念。套餐覆盖不保证余额充足或不会发生钱包扣费。
 - Token、缓存、TPS、TTFT 由 DSH 原生统计；实际扣费以 OpenDesign 控制台为准。
 
@@ -60,7 +57,7 @@ v0.1.39 使用 DSH 原生自定义模型厂商完成推理，插件仅保留订�
 
 ## 文档
 
-当前正式版本：[v0.1.39](https://github.com/code-new-bie/dsh-opendesign-go/releases/tag/v0.1.39)。
+当前正式版本（v0.1.40 候选验收期间）：[v0.1.39](https://github.com/code-new-bie/dsh-opendesign-go/releases/tag/v0.1.39)。
 
 - [安装、原生升级与迁移](docs/install-upgrade.md)
 - [浏览器登录与身份隔离](docs/browser-login.md)

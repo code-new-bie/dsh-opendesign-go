@@ -99,7 +99,7 @@ jobs:
           if gh release view "$tag" --repo "$REPO" --json isDraft,isPrerelease,assets > "$temp/release.json" 2>/dev/null; then
             jq -e --arg a "$archive" '.isDraft==false and .isPrerelease==false and ([.assets[].name]|index($a)!=null and index("SHA256SUMS")!=null)' "$temp/release.json"
           else
-            printf 'CI-verified build; real desktop acceptance is separate.\n\nInstall or update via the DSH plugin market index:\nhttps://raw.githubusercontent.com/code-new-bie/dsh-opendesign-go/market/market.json\n\nPinned Git spec: `git+https://github.com/code-new-bie/dsh-opendesign-go.git#%s`\n' "$commit" > "$temp/notes.md"
+            printf 'CI-verified build; real desktop acceptance is separate.\n\nGitHub install: `github:code-new-bie/dsh-opendesign-go` (repeat installation depends on the host). Optional native market index:\nhttps://raw.githubusercontent.com/code-new-bie/dsh-opendesign-go/market/market.json\n\nPinned Git spec: `git+https://github.com/code-new-bie/dsh-opendesign-go.git#%s`\n' "$commit" > "$temp/notes.md"
             gh release create "$tag" "candidate-dist/$archive" candidate-dist/SHA256SUMS --repo "$REPO" --verify-tag --title "OpenDesign Go $tag" --notes-file "$temp/notes.md"
           fi
           cd "$temp/market"

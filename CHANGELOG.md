@@ -1,5 +1,13 @@
 # 更新记录
 
+## 0.1.40
+
+- Prefer the short GitHub installation spec; retain native market and immutable releases as alternatives. Direct repeat-install behavior remains governed by DSH.
+- Increase bounded read-only entitlement verification concurrency from 3 to 6; stop dispatching new work on 429.
+- Ordinary model sync reuses fresh per-model verification; explicit entitlement refresh forces a full check. Coalesce ordinary sync while a request is active; cancel stale catalog fetches.
+- Simplify candidate distribution to one generic CI path; no change to native inference, entitlement rules or provider identity.
+
+
 ## 0.1.39
 
 - Fix directory vs selected/native count diagnostics, three-tab layout, redundant quota/account rows; align controls to DSH rc.5 native compact button and switch tokens. No change to native inference path.
