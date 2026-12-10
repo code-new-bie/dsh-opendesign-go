@@ -268,7 +268,7 @@ describe('official reasoning efforts',()=>{
 })
 
 it('preserves raw official effort names and independent model protocols',()=>{
-  expect(REASONING_EFFORTS.every(e=>e.name===e.id)).toBe(true)
+  expect(REASONING_EFFORTS.every(e=>e.name===(e.id==='none'?'off':e.id))).toBe(true)
   const p=parseModelParams(JSON.stringify({a:{protocol:'anthropic'},b:{protocol:'auto'},c:{protocol:'unsupported'},d:{maxTokens:128000}}))
   expect(protocolForModel('chat',p.a)).toBe('anthropic')
   expect(protocolForModel('responses',p.b,sanitizeGatewayMetadata({preferredProtocol:'chat'}))).toBe('chat')
