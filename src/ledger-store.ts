@@ -13,7 +13,7 @@
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { LedgerEntry } from './usage-ledger.ts'
+import type { LedgerEntry, AttemptMetrics } from './usage-ledger.ts'
 
 /** Entries beyond this age are dropped when the file is rewritten. */
 const RETENTION_DAYS = 400
@@ -81,7 +81,7 @@ export class LedgerStore {
       if (line.length === 0) continue
       try {
         const parsed = JSON.parse(line) as Partial<LedgerEntry>
-        if (typeof parsed.at === 'number' && typeof parsed.model === 'string'
+        if (typeof parsed.at === 'number' && Number.isFinite(parsed.at) && Math.abs(parsed.at)<=8.64e15 && typeof parsed.model === 'string'
           && typeof parsed.inputTokens === 'number' && typeof parsed.outputTokens === 'number') {
           this.#entries.push({
             at: parsed.at,
@@ -92,6 +92,8 @@ export class LedgerStore {
             cacheReadTokens: typeof parsed.cacheReadTokens === 'number' ? parsed.cacheReadTokens : 0,
             cacheWriteTokens: typeof parsed.cacheWriteTokens === 'number' ? parsed.cacheWriteTokens : 0,
             costUsd: typeof parsed.costUsd === 'number' ? parsed.costUsd : null,
+            ...(parsed.usageReported===false?{usageReported:false}:{}),
+            ...(validTiming(parsed.timing)?{timing:parsed.timing}:{}),
           })
         }
       } catch {
@@ -121,4 +123,8 @@ export class LedgerStore {
     writeFileSync(temp, kept.map((entry) => `${JSON.stringify(entry)}\n`).join(''), 'utf8')
     renameSync(temp, this.#path)
   }
+}
+
+function validTiming(t: AttemptMetrics|undefined): t is AttemptMetrics {
+  return !!t && ['success','failed','cancelled'].includes(t.outcome) && Number.isFinite(t.elapsedMs) && t.elapsedMs>=0 && (t.ttftMs===undefined||Number.isFinite(t.ttftMs)&&t.ttftMs>=0) && (t.decodeMs===undefined||Number.isFinite(t.decodeMs)&&t.decodeMs>=0)
 }
