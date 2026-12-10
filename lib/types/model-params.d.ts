@@ -63,8 +63,8 @@ export declare function sanitizeGatewayMetadata(raw: unknown): GatewayModelMetad
  * gateway's `metadata.output_budget` broadcast metadata rather than an enforced
  * limit. Using it would under-report what the model can do.
  *
- * Where a vendor publishes 384K output and 1M context, those are the numbers
- * here. DeepSeek's docs also note that `deepseek-v4-flash` and
+ * DeepSeek's official /models example gives exact 1,048,576 context and
+ * 393,216 output; do not round these capacities down to decimal shorthand. DeepSeek's docs also note that `deepseek-v4-flash` and
  * `deepseek-v4-flash-vision-exp` are retired ids still routed to V4.1-Flash, so
  * they keep V4.1-Flash's limits.
  */
@@ -78,9 +78,7 @@ export declare const MODEL_DEFAULTS: Readonly<Record<string, ModelParams>>;
  * numbers are generic, because a wrong context window changes truncation
  * behaviour and a wrong output cap changes `max_tokens`.
  *
- * The reasoning list is the full range for the same reason as an unknown id in
- * `resolveModel`: this build cannot know which values the model refuses, and
- * hiding levels is the worse error.
+ * Unknown effort capabilities are not guessed. A gateway declaration can supply them.
  */
 export declare const GENERIC_DEFAULTS: ModelParams;
 export declare const MIN_CONTEXT_WINDOW = 1000;
@@ -109,23 +107,7 @@ export declare function parseModelParams(raw: string | undefined): Record<string
  * {@link GENERIC_DEFAULTS}, because the gateway granted it and it is callable.
  */
 export declare function paramsOf(model: string, overrides: Readonly<Record<string, ModelParamOverride>> | undefined, metadata?: GatewayModelMetadata): ModelParams;
-/**
- * Every reasoning effort any model on this plan accepts, ordered weakest first.
- *
- * Established one value at a time against the gateway: an accepted value answers
- * 200 and a rejected one answers 400. The rejection body does **not** enumerate
- * the legal set — it is the bare `[code=invalid_request_error] The request is
- * invalid. Please check the request parameters.` — so each entry in
- * {@link MODEL_DEFAULTS} is a probe result, not a value read out of an error. The
- * order is what a picker renders, so it runs none → max.
- *
- * Accepted is not the same as distinct. DeepSeek's own thinking-mode guide maps
- * seven of these onto three strengths (`minimal`/`low` → low, `medium`/`high`/
- * `xhigh` → high, `max`/`ultra` → max), and measuring `reasoning_tokens` on this
- * gateway reproduces exactly those three groups. The full list is kept anyway:
- * every value is legal, and dropping the aliases would silently move anyone on
- * the default `medium` down to `low`.
- */
+/** Shared labels only; capabilities come from each exact model, never this union. */
 export declare const REASONING_EFFORTS: readonly [{
     readonly id: "none";
     readonly name: "关闭";
@@ -143,16 +125,21 @@ export declare const REASONING_EFFORTS: readonly [{
     readonly name: "高";
 }, {
     readonly id: "xhigh";
-    readonly name: "较高";
+    readonly name: "极高";
 }, {
     readonly id: "ultra";
-    readonly name: "极高";
+    readonly name: "Ultra";
 }, {
     readonly id: "max";
     readonly name: "最高";
 }];
 /** Reasoning effort used when a caller omits one. */
 export declare const DEFAULT_REASONING_EFFORT = "medium";
+export declare function officialEffortsOf(model: string): readonly ReasoningEffortName[] | undefined;
+export declare function defaultEffortOf(model: string): ReasoningEffortName | undefined;
+/** Only documented equivalent legacy choices are mapped; no invented strengths. */
+export declare function canonicalEffort(model: string, effort: string | undefined): string | undefined;
+export declare function binaryThinkingModel(model: string): boolean;
 /**
  * Read the enabled-model list from its serialized config field.
  *
