@@ -117,7 +117,7 @@ describe('settings section', () => {
     const html = render(BASE)
     for (const heading of [
       '启用 OpenDesign Go',
-      '在输入框旁显示额度',
+      '在输入框下方显示额度',
       '账号',
       '模型管理',
       '订阅额度',
