@@ -42,6 +42,7 @@ import { catalogRowsOf, isImageModel, parseCatalog } from './catalog.ts'
 import { permitsModel, strictEntitlements } from './entitlement.ts'
 import { BROWSER_LOGIN_REF, browserAccount, deviceWorkspaceHeader } from './browser-account.ts'
 import { REASONING_EFFORTS, paramsOf, defaultEffortOf, canonicalEffort, binaryThinkingModel, officialEffortsOf, protocolForModel } from './model-params.ts'
+import type { AttemptMetrics } from './usage-ledger.ts'
 import type { GatewayModelMetadata, ModelParamOverride, ModelParams } from './model-params.ts'
 import { estimatePromptTokens, fitMaxTokens } from './output-budget.ts'
 import { DISPLAY_NAME, ANTHROPIC_VERSION, type OpenDesignConfig, type ProtocolId } from './config-contract.ts'
@@ -109,6 +110,8 @@ export interface OpenDesignAdapterOptions {
    * @param call - the model, the account that served it, and its usage.
    */
   onUsage?: (call: { model: string, accountRef: string, usage: TokenUsage }) => void
+  /** One settled gateway attempt; no inference or billing probe is added. */
+  onAttempt?: (call: { model: string, accountRef: string, usage?: TokenUsage, timing: AttemptMetrics }) => void
   /**
    * Current attachment store, or undefined when none is mounted.
    *
@@ -477,29 +480,43 @@ export class OpenDesignAdapter extends LlmAdapter {
     let lastFailure: unknown
     for (const ref of candidates) {
       const apiKey = await this.#apiKey(ref, config, options.model)
-      const response = await dispatch(options, config, apiKey, resolver, prepared)
-      if (!response.ok) {
-        lastFailure = classifyGatewayFailure(await readFailure(response))
-        // Only a rejected credential or exhausted quota justifies trying the
-        // next subscription; a timeout or a malformed request would fail
-        // identically everywhere.
-        if (config.autoSwitch && isRetryableAccountFailure(lastFailure)
-          && candidates.indexOf(ref) < candidates.length - 1) continue
-        throw lastFailure
-      }
-      const body = response.body
-      if (body === null) throw emptyResponseFailure()
+      const started = performance.now()
+      let firstToken: number | undefined
       let usage: TokenUsage | undefined
-      for await (const chunk of consumeSse(body, config.protocol)) {
-        // Promote the account only once it has produced real output: an account
-        // that fails after streaming began must not become the new default.
-        if (chunk.type === 'block-end') this.#options.onAccountSettled?.(ref)
-        // Keep the terminal usage chunk so the ledger can price this call. The
-        // chunk is captured, not consumed: it is still yielded below.
-        if (chunk.type === 'usage') usage = chunk.usage
-        yield chunk
+      let outcome: AttemptMetrics['outcome'] = 'cancelled'
+      try {
+        const response = await dispatch(options, config, apiKey, resolver, prepared)
+        if (!response.ok) {
+          lastFailure = classifyGatewayFailure(await readFailure(response))
+          outcome = 'failed'
+          if (config.autoSwitch && isRetryableAccountFailure(lastFailure)
+            && candidates.indexOf(ref) < candidates.length - 1) continue
+          throw lastFailure
+        }
+        const body = response.body
+        if (body === null) throw emptyResponseFailure()
+        for await (const chunk of consumeSse(body, config.protocol)) {
+          if (firstToken === undefined && ((chunk.type === 'text-delta' || chunk.type === 'reasoning-delta') && chunk.text.length > 0 || chunk.type === 'tool-call-delta')) firstToken = performance.now()
+          if (chunk.type === 'block-end') this.#options.onAccountSettled?.(ref)
+          if (chunk.type === 'usage') usage = chunk.usage
+          // A consumer may close the iterator immediately after finish.
+          if (chunk.type === 'finish') outcome = 'success'
+          yield chunk
+        }
+        outcome = 'success'
+        if (usage !== undefined) this.#options.onUsage?.({ model: options.model, accountRef: ref, usage })
+      } catch (error) {
+        outcome = options.signal?.aborted ? 'cancelled' : 'failed'
+        throw error
+      } finally {
+        const ended = performance.now()
+        const timing: AttemptMetrics = {
+          outcome, elapsedMs: Math.max(0,ended-started),
+          ...(firstToken === undefined ? {} : {ttftMs:Math.max(0,firstToken-started),decodeMs:Math.max(0,ended-firstToken)}),
+        }
+        // Telemetry is observational: an unavailable ledger must not fail inference.
+        try { this.#options.onAttempt?.({model:options.model,accountRef:ref,...(usage===undefined?{}:{usage}),timing}) } catch { /* request result takes precedence */ }
       }
-      if (usage !== undefined) this.#options.onUsage?.({ model: options.model, accountRef: ref, usage })
       return
     }
     throw lastFailure ?? new LlmError('OpenDesign: no usable account', MISSING_CREDENTIAL)
