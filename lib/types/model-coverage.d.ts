@@ -11,6 +11,7 @@ export interface CoverageSnapshot {
     readonly retryIds?: readonly string[];
     readonly status?: CoverageStatus;
     readonly error?: string;
+    readonly failures?: Readonly<Record<string, string>>;
 }
 export declare const COVERAGE_REFRESH_MS: number;
 export declare const COVERAGE_MAX_AGE_MS: number;
