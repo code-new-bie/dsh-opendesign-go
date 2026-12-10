@@ -27,4 +27,6 @@ export declare function reuseCoverage(previous: CoverageSnapshot | undefined, id
     verifiedAt: Record<string, string>;
     tier?: string;
 };
+/** Schema incompatibility should use the regular interval, not rapid retries. */
+export declare function schemaOnlyFailures(snapshot: CoverageSnapshot | undefined): boolean;
 export declare function retryDelay(attempt: number): number;

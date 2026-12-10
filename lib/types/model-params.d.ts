@@ -8,6 +8,10 @@
  * @module dsh-opendesign-go/model-params
  */
 import type { ModelModality } from '@deepseek-ai/dsh-llm';
+import type { ProtocolId } from './config-contract.ts';
+export type ModelProtocol = ProtocolId | 'auto';
+export declare function isModelProtocol(value: unknown): value is ModelProtocol;
+export declare function protocolForModel(fallback: ProtocolId, override: ModelParamOverride | undefined, metadata?: GatewayModelMetadata): ProtocolId;
 /** A reasoning effort id the gateway accepts for at least one model. */
 export type ReasoningEffortName = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'ultra' | 'max';
 /** One model's request parameters, after merging defaults with overrides. */
@@ -34,11 +38,13 @@ export interface ModelParams {
  * value into all of them.
  */
 export interface ModelParamOverride {
+    readonly protocol?: ModelProtocol;
     readonly contextWindow?: number;
     readonly maxTokens?: number;
 }
 /** Optional, bounded model metadata advertised by the gateway. */
 export interface GatewayModelMetadata {
+    readonly preferredProtocol?: ProtocolId;
     /** Console-facing gateway input budget, not a measured hard context limit. */
     readonly contextBudget?: number;
     readonly cost?: string;
@@ -110,28 +116,28 @@ export declare function paramsOf(model: string, overrides: Readonly<Record<strin
 /** Shared labels only; capabilities come from each exact model, never this union. */
 export declare const REASONING_EFFORTS: readonly [{
     readonly id: "none";
-    readonly name: "关闭";
+    readonly name: "none";
 }, {
     readonly id: "minimal";
-    readonly name: "最低";
+    readonly name: "minimal";
 }, {
     readonly id: "low";
-    readonly name: "低";
+    readonly name: "low";
 }, {
     readonly id: "medium";
-    readonly name: "中";
+    readonly name: "medium";
 }, {
     readonly id: "high";
-    readonly name: "高";
+    readonly name: "high";
 }, {
     readonly id: "xhigh";
-    readonly name: "极高";
+    readonly name: "xhigh";
 }, {
     readonly id: "ultra";
-    readonly name: "Ultra";
+    readonly name: "ultra";
 }, {
     readonly id: "max";
-    readonly name: "最高";
+    readonly name: "max";
 }];
 /** Reasoning effort used when a caller omits one. */
 export declare const DEFAULT_REASONING_EFFORT = "medium";
