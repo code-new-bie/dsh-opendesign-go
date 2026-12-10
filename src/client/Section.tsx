@@ -114,6 +114,7 @@ export function OpenDesignSection({
   // never as "up to date". Telling those apart is the point of this line.
   const [versionRequestedAt, setVersionRequestedAt] = useState<number | undefined>(undefined)
   const [versionError, setVersionError] = useState('')
+  const [copyNotice,setCopyNotice] = useState('')
   const [upgrading, setUpgrading] = useState(false)
   const [confirmVersion, setConfirmVersion] = useState<string | undefined>(undefined)
   const [updateOutcome, setUpdateOutcome] = useState<UpdateOutcome | undefined>(undefined)
@@ -445,10 +446,17 @@ export function OpenDesignSection({
       <Card
         title="路由状态"
         description="本插件在宿主里的注册结果，与额度无关。"
+        actions={<Button onClick={()=>{
+          const catalog=catalogForConfig(value)
+          const diagnostic={version:versionLine.current,protocol:value?.protocol,route:{registered:routeState?.registered,credentialResolved:routeState?.credentialResolved},quota:{asOf:usage?.asOf,tier:usage?.tier,errorKind:usage?.errorKind,windows:usage?.windows.map(w=>({durationSeconds:w.durationSeconds,status:w.status})),walletAvailable:usage?.wallet!==undefined},coverage:{checkedAt:catalog?.coverage?.checkedAt,status:catalog?.coverage?.status,modelCount:catalog?.ids.length,failures:catalog?.coverage?.failures},release:{checkedAt:versionLine.checkedAt,github:versionLine.github,stale:versionLine.stale}}
+          // Explicit allowlist: no raw config, authorization headers, keys, account identifiers or response values.
+          void (async()=>{try{await navigator.clipboard.writeText(JSON.stringify(diagnostic,null,2));setCopyNotice('已复制脱敏诊断')}catch{setCopyNotice('复制失败，请检查剪贴板权限')}})()
+        }}>复制诊断</Button>}
         badge={routeState === undefined
           ? <Badge>未知</Badge>
           : routeState.registered ? <Badge tone="ok">已注册</Badge> : <Badge tone="warn">未注册</Badge>}
       >
+        {copyNotice && <p role="status" className={styles.routeLine}>{copyNotice}</p>}
         {routeState === undefined ? (
           <p className={styles.routeLine}>{staleRouteState ? '旧路由诊断与当前开关或账号不一致，等待宿主重新上报；请刷新模型或完整重启 DSH。' : '宿主尚未上报路由状态。重启后若仍为空，说明插件未完成激活。'}</p>
         ) : (
