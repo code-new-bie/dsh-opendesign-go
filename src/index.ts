@@ -21,7 +21,7 @@ import { BROWSER_LOGIN_REF, browserAccount, workspaceFor } from './browser-accou
 import { BROWSER_GRANT_KEY, browserGrantFor, transientHttp } from './browser-grant.ts'
 import { BrowserLoginService } from './browser-login-service.ts'
 import { readModelCoverage } from './billing-preflight.ts'
-import { COVERAGE_REFRESH_MS, coverageFresh, coverageOf, coverageTime, retryDelay, reuseCoverage } from './model-coverage.ts'
+import { COVERAGE_REFRESH_MS, coverageFresh, coverageOf, coverageTime, retryDelay, schemaOnlyFailures, reuseCoverage } from './model-coverage.ts'
 import type { CoverageSnapshot } from './model-coverage.ts'
 import { LlmError, assertUsableApiKey } from '@deepseek-ai/dsh-llm'
 import type { AdapterRegistrationHandle } from '@deepseek-ai/dsh-llm'
@@ -409,7 +409,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   const scheduleBrowserRefresh = (state: 'complete' | 'partial' | 'invalid', snapshot?: CoverageSnapshot): void => {
     const now = Date.now()
     if (state === 'partial') {
-      nextBrowserRefreshAt = now + retryDelay(browserRetry)
+      nextBrowserRefreshAt = now + (schemaOnlyFailures(snapshot) ? COVERAGE_REFRESH_MS : retryDelay(browserRetry))
       browserRetry = Math.min(browserRetry + 1, 3)
       return
     }
