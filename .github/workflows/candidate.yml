@@ -48,7 +48,7 @@ jobs:
       - run: npm run compile
       - run: npm run test:ci
       - name: Verify reported DSH host version
-        if: runner.os == 'Linux' && github.ref == 'refs/heads/fix/browser-login-rpc'
+        if: runner.os == 'Linux' && (github.ref == 'refs/heads/fix/browser-login-rpc' || github.ref == 'refs/heads/fix/settings-unified')
         env:
           HOST_MATRIX_VERSIONS: '0.2.2-rc.5'
         run: npm run test:hosts
@@ -136,7 +136,7 @@ jobs:
 
   sync-integration-dist:
     needs: candidate
-    if: github.event_name == 'push' && github.repository == 'code-new-bie/dsh-opendesign-go' && (github.ref == 'refs/heads/feat/browser-login' || github.ref == 'refs/heads/fix/browser-login-rpc')
+    if: github.event_name == 'push' && github.repository == 'code-new-bie/dsh-opendesign-go' && (github.ref == 'refs/heads/feat/browser-login' || github.ref == 'refs/heads/fix/browser-login-rpc' || github.ref == 'refs/heads/fix/settings-unified')
     runs-on: ubuntu-latest
     permissions:
       contents: write
