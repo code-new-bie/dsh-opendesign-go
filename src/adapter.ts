@@ -187,7 +187,7 @@ function reasoningFor(model:string,params:ModelParams,protocol:ProtocolId): LlmR
     ? allowed.includes('none') && allowed.some(id=>id!=='none') ? ['none',allowed.includes('high')?'high':allowed.find(id=>id!=='none')!] : []
     : allowed
   const binary = binaryThinkingModel(model) || (protocol==='anthropic' && !nativeAnthropic)
-  const efforts = REASONING_EFFORTS.filter(e=>choices.includes(e.id)).map(e=>({id:ReasoningEffortId(e.id),name:binary && e.id!=='none'?'开启':e.name}))
+  const efforts = REASONING_EFFORTS.filter(e=>choices.includes(e.id)).map(e=>({id:ReasoningEffortId(e.id),name:binary ? (e.id==='none'?'disabled':'enabled') : e.name}))
   if (!efforts.length) return undefined
   const preferred=defaultEffortOf(model)
   const defaultEffort=preferred && choices.includes(preferred)?ReasoningEffortId(preferred):undefined
