@@ -82,6 +82,7 @@ export function ModelsCard({ form, config, editable }: {
   const strictMode = config !== undefined && strictEntitlements(config)
   const livePolicy = config !== undefined && browserAccount(config)
   const allowedRows = rows.filter(row => config !== undefined && permitsModel(config, row.id))
+  const enabledCount = allowedRows.filter(row => isModelEnabled(row.id,enabled)).length
   const shownRows = rows.filter(row => {
     if (strictMode && !showBlocked && !allowedRows.includes(row)) return false
     const needle = query.trim().toLowerCase()
@@ -115,6 +116,7 @@ export function ModelsCard({ form, config, editable }: {
       : [...current, model]
     // Writing the full catalog back means "all enabled" again; store empty so a
     // future model added to the seed is picked up without re-saving.
+    if (next.length === 0) { setError('至少保留一个模型；如需停止服务，请关闭顶部插件开关。'); return }
     const allOn = rows.every(row => next.includes(row.id))
     // Paint first: a checkbox that stays still while the write is in flight
     // reads as a broken control even when the write succeeds.
@@ -171,7 +173,7 @@ export function ModelsCard({ form, config, editable }: {
         }
         setEditing(undefined)
         setNotice(entry.contextWindow === undefined && entry.maxTokens === undefined
-          ? `已恢复 ${model} 的官方参数`
+          ? `已恢复 ${model} 的默认参数`
           : `已保存 ${model} 的参数`)
       })
       .catch((reason: unknown) => { setError(String(reason)) })
@@ -179,20 +181,9 @@ export function ModelsCard({ form, config, editable }: {
 
   return (
     <Card
-      title="网关模型目录"
+      title="模型管理"
       actions={<><span className={styles.cap}>{rows.length} 个</span><Button disabled={!editable} onClick={refresh}>刷新模型</Button></>}
-      description={(
-        <>
-          <span>{catalog === undefined ? (mismatched ? '已有模型目录缓存，但与当前账号或工作空间不匹配，请刷新。' : '尚未获取当前账号的模型目录，请点击刷新。') : catalog.error ?? (rows.length === 0 ? '网关未返回受支持的模型。' : `网关目录 · ${catalog.accountRef ?? ''} · ${catalog.asOf ?? ''}`)}</span>
-          <span>目录仅代表网关返回结果，不保证剩余额度或实际调用成功。</span>
-          <span>
-            开关控制会话选择器；严格套餐规则同时约束实际请求。
-          </span>
-          <span>
-            可用输入按总窗口减去输出预留计算。
-          </span>
-        </>
-      )}
+      description={catalog === undefined ? (mismatched ? '账号已切换，请刷新目录。' : '尚未获取模型目录。') : catalog.error ?? '模型开关控制会话选择器，套餐规则同时约束实际请求。'}
     >
       <div className={styles.searchRow}>
         <Field label="搜索模型"><Input value={query} onChange={setQuery} placeholder="名称或模型 ID" /></Field>
@@ -201,7 +192,7 @@ export function ModelsCard({ form, config, editable }: {
         {([{id:'all',label:'全部'}, {id:'coding',label:'Coding Plan'}, {id:'other',label:'其他文本'}, {id:'image',label:'图像'}] as const).map(item => <Button key={item.id} variant={filter === item.id ? 'primary' : 'ghost'} onClick={() => setFilter(item.id)}>{item.label}</Button>)}
       </div>
       {strictMode && <div className={styles.editorFoot}><span className={styles.cap}>套餐规则允许 {allowedRows.length} / {rows.length} 个</span><Button onClick={() => setShowBlocked(!showBlocked)}>{showBlocked ? '隐藏未确认模型' : '查看未确认模型'}</Button></div>}
-      <span className={styles.cap}>显示 {shownRows.length} / {rows.length} 个模型</span>
+      <span className={styles.cap}>已启用 {enabledCount} · 允许 {allowedRows.length} · 目录 {rows.length} · 当前显示 {shownRows.length}</span>
       {shownRows.length === 0 && rows.length > 0 && <p className={styles.hint}>当前筛选没有匹配模型。</p>}
       <div className={styles.list}>
         {shownRows.map((model) => {
@@ -228,14 +219,11 @@ export function ModelsCard({ form, config, editable }: {
             <div key={model.id} className={cx(styles.model, !on && styles.modelOff)}>
               <div className={styles.modelTop}>
                 <div className={styles.modelMain}>
-                  <Switch checked={on} disabled={!editable || !permitted} onChange={() => { toggle(model.id) }} label={`在模型列表中${on ? '停用' : '启用'} ${model.name}`} />
+                  <Switch checked={on} disabled={!editable || !permitted || pending !== undefined} onChange={() => { toggle(model.id) }} label={`在模型列表中${on ? '停用' : '启用'} ${model.name}`} />
                   <div className={styles.modelText}>
                     <span className={styles.modelName}>{model.name}{model.metadata?.isDefault && ' · 网关默认'}</span>
                     <span className={styles.modelId}>{model.id}</span>
-                    {model.metadata?.cost !== undefined && <span className={styles.modelId}>网关成本等级：{model.metadata.cost}（非套餐倍率）</span>}
-                    {model.imageGeneration !== true && model.metadata?.contextWindow !== undefined && <span className={styles.modelId}>网关声明：上下文 {tokens(model.metadata.contextWindow)}{model.metadata.contextBudget !== undefined ? ` · 输入预算 ${tokens(model.metadata.contextBudget)}` : ''}{model.metadata.maxTokens !== undefined ? ` · 输出预算 ${tokens(model.metadata.maxTokens)}` : ''}</span>}
-                    {strict && <span className={styles.modelId}>{livePolicy ? actualCoverage === 'included' ? cachedCoverage ? '套餐覆盖 · 有效缓存' : '套餐覆盖 · 已核验' : actualCoverage === 'not-included' ? '非套餐覆盖 · 已拦截' : '权益未核实 · 已拦截' : permitted ? '已确认 · 允许调用' : '未通过确认 · 阻止调用'}</span>}
-                    <span className={styles.modelId}>{billing.kind === 'coding' ? `官网参考 · Coding Plan 常规倍率 ${billing.multiplier}×（参考）` : billing.kind === 'flagship' || billing.kind === 'media' ? `${billing.kind === 'media' ? '媒体模型' : '旗舰模型'} · Go ${billing.minimumTier === 'plus' ? 'Plus' : 'Pro'} 起` : '官网归属待核验'}</span>
+                    <span className={styles.modelId}>{strict ? (livePolicy ? actualCoverage === 'included' ? cachedCoverage ? '套餐覆盖 · 缓存' : '套餐覆盖' : actualCoverage === 'not-included' ? '非套餐覆盖 · 已拦截' : '权益待核实 · 已拦截' : permitted ? '套餐已确认' : '未通过确认 · 已拦截') : '目录可见 · 权益未验证'}{billing.kind === 'coding' ? ` · 参考倍率 ${billing.multiplier}×` : ''}</span>
                   </div>
                 </div>
                 {/* A generation model has no context window, no max_tokens and
@@ -244,11 +232,11 @@ export function ModelsCard({ form, config, editable }: {
                 {model.imageGeneration !== true && (
                   <div className={styles.modelSide}>
                     <span className={styles.modelMeta}>
-                      上下文 {context === undefined ? '未知' : tokens(context)}
-                      {context !== undefined && max !== undefined ? `（可用输入 ${tokens(usableInputTokens(context, max))}）` : ''}
+                      窗口 {context === undefined ? '未知' : tokens(context)}
+                      {context !== undefined && max !== undefined ? `（插件输入上限 ${tokens(usableInputTokens(context, max))}）` : ''}
                       {' · '}输出 {max === undefined ? '未知' : tokens(max)}
                       {override !== undefined && <span className={styles.edited}>（已改）</span>}
-                      {undocumented && <span className={styles.generic}>{model.metadata ? '网关声明／待核验' : '参数未收录 · 通用默认值'}</span>}
+                      {undocumented && <span className={styles.generic}>{model.metadata ? '参考参数' : '参数未收录 · 通用默认值'}</span>}
                     </span>
                     <Button
                       disabled={!editable}
@@ -268,7 +256,7 @@ export function ModelsCard({ form, config, editable }: {
                         setEditing(model.id)
                       }}
                     >
-                      {isEditing ? '取消' : '改参数'}
+                      {isEditing ? '收起' : '参数'}
                     </Button>
                   </div>
                 )}
@@ -282,6 +270,7 @@ export function ModelsCard({ form, config, editable }: {
               )}
               {model.imageGeneration !== true && isEditing && (
                 <div className={styles.editor}>
+                  <span className={styles.hint}>网关声明：窗口 {model.metadata?.contextWindow ? tokens(model.metadata.contextWindow) : "未提供"} · 输入预算 {model.metadata?.contextBudget ? tokens(model.metadata.contextBudget) : "未提供"} · 输出预算 {model.metadata?.maxTokens ? tokens(model.metadata.maxTokens) : "未提供"}。与插件实际参数可能不同。</span>
                   <div className={styles.editorFoot}>
                     <span className={styles.cap}>总窗口档位</span>
                     {Array.from(new Set([Math.floor(effective.contextWindow / 4), Math.floor(effective.contextWindow / 2), effective.contextWindow])).filter(n => n >= MIN_CONTEXT_WINDOW).map(n => <Button key={n} variant={draftContext === String(n) ? 'primary' : 'ghost'} onClick={() => setDraftContext(String(n))}>{tokens(n)}</Button>)}
@@ -306,7 +295,7 @@ export function ModelsCard({ form, config, editable }: {
                   </div>
                   <div className={styles.editorFoot}>
                     <Button variant="primary" onClick={() => { save(model.id) }}>保存</Button>
-                    <span className={styles.cap}>两项都留空 = 恢复官方值</span>
+                    <span className={styles.cap}>两项留空恢复插件默认值</span>
                   </div>
                 </div>
               )}
