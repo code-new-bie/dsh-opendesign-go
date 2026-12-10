@@ -16,20 +16,15 @@
 import { useId, useMemo, useState, useEffect, useSyncExternalStore } from 'react'
 import type { ReactElement } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { PROFILE_ENTRY_ID, PROTOCOL_IDS, PROTOCOL_LABELS } from '../config-contract.ts'
+import { PROFILE_ENTRY_ID, PLUGIN_VERSION, PROTOCOL_IDS, PROTOCOL_LABELS } from '../config-contract.ts'
 import type { OpenDesignConfig, ProtocolId } from '../config-contract.ts'
 import type { UsageSnapshot } from '../usage-contract.ts'
-import { parseReport, usageForConfig } from '../usage-contract.ts'
+import { usageForConfig } from '../usage-contract.ts'
 import { parseRouteDiagnostics } from '../diagnostics.ts'
 import { catalogForConfig } from '../catalog.ts'
 import { coverageOf } from '../model-coverage.ts'
 import { QuotaCard } from './QuotaCard.tsx'
-import { BillingCard } from './BillingCard.tsx'
-import { parseBaseline, parsePlanOverrides, planOf } from '../plans.ts'
-import { parseForkVersionLine, forkVersionStateOf, FORK_RELEASES_URL } from '../update-check.ts'
-import { relativeTime } from './usage-format.ts'
 import { explainRouteProblem, modelCountOf } from './route-explanation.ts'
-import { UsageCard } from './UsageCard.tsx'
 import { AccountsCard } from './AccountsCard.tsx'
 import { BrowserLoginCard } from './BrowserLoginCard.tsx'
 import type { BrowserLoginCaller } from '../browser-login-contract.ts'
@@ -37,7 +32,6 @@ import { BROWSER_LOGIN_REF } from '../browser-account.ts'
 import { ModelsCard } from './ModelsCard.tsx'
 import { EntitlementCard } from './EntitlementCard.tsx'
 import type { ChannelState, ExecuteAccountCommand } from './accounts-controller.ts'
-import type { RunUpdate, UpdateChannelState, UpdateOutcome } from './update-controller.ts'
 import { Badge, Button, Card, Row, Switch, cx } from './ui/primitives.tsx'
 import tokens from './ui/tokens.module.css'
 import styles from './Section.module.css'
@@ -51,12 +45,7 @@ export interface OpenDesignSectionInjected {
   readonly browserLogin?: BrowserLoginCaller | undefined
   /** Reads which step the command channel reached, for diagnostics. */
   readonly channelState: ChannelState
-  /** Updates this plugin through the npm registry. */
-  readonly updateFromNpm: RunUpdate
-  /** Reinstalls this plugin from its repository tag, as the fallback route. */
-  readonly installFromGithub: RunUpdate
-  /** Reads which step the update channel reached, for diagnostics. */
-  readonly updateState: UpdateChannelState
+
 }
 
 /**
@@ -69,11 +58,8 @@ export function OpenDesignSection({
   execute,
   channelState,
   browserLogin,
-  updateFromNpm,
-  installFromGithub,
-  updateState,
 }: OpenDesignSectionInjected): ReactElement {
-  const tabs = [{ id: 'overview', label: '概览' }, { id: 'models', label: '模型' }, { id: 'connection', label: '连接与账号' }, { id: 'advanced', label: '高级' }] as const
+  const tabs = [{ id: 'overview', label: '概览' }, { id: 'models', label: '模型' }, { id: 'connection', label: '连接与账号' }] as const
   type Tab = typeof tabs[number]['id']
   const [tab, setTab] = useState<Tab>('overview')
   const tabId = useId()
@@ -93,47 +79,12 @@ export function OpenDesignSection({
   // page already receives; parsing it here needs no second transport and keeps
   // one source of truth.
   const usage = useMemo(() => usageForConfig(value,catalogForConfig(value)?.coverage?.binding),[value])
-  // Local accounting: produced by this plugin's own adapter, so it needs no
-  // console session and is the primary usage surface.
-  const report = useMemo(() => parseReport(value?.reportJson), [value?.reportJson])
   const cachedRouteState = useMemo(() => parseRouteDiagnostics(value?.diagnosticsJson), [value?.diagnosticsJson])
   const staleRouteState = cachedRouteState !== undefined && value !== undefined && (
-    cachedRouteState.enabled !== enabled || (value.autoSwitch !== true && cachedRouteState.triedRef !== value.apiKeyEnv)
+    cachedRouteState.enabled !== enabled || cachedRouteState.triedRef !== value.apiKeyEnv
   )
   const routeState = staleRouteState ? undefined : cachedRouteState
-  // Plan row: the advertised allowance is a default, so an operator override
-  // wins. `plan` stays undefined for a tier this build does not know, and the
-  // billing card then omits that row rather than inventing a cap.
-  const plan = useMemo(
-    () => (usage === undefined ? undefined : planOf(usage.tier, parsePlanOverrides(value?.planOverrides))),
-    [usage?.tier, value?.planOverrides],
-  )
-  const baseline = useMemo(() => parseBaseline(value?.alignBaselineJson), [value?.alignBaselineJson])
-  // Version snapshot written by the startup check. An empty field means the
-  // check has not run or its write was refused, and that reads as "unknown" —
-  // never as "up to date". Telling those apart is the point of this line.
-  const [versionRequestedAt, setVersionRequestedAt] = useState<number | undefined>(undefined)
-  const [versionError, setVersionError] = useState('')
   const [copyNotice,setCopyNotice] = useState('')
-  const [upgrading, setUpgrading] = useState(false)
-  const [confirmVersion, setConfirmVersion] = useState<string | undefined>(undefined)
-  const [updateOutcome, setUpdateOutcome] = useState<UpdateOutcome | undefined>(undefined)
-  const versionLine = useMemo(() => parseForkVersionLine(value?.updateJson), [value?.updateJson])
-  const versionState = forkVersionStateOf(versionLine)
-  const checkedAt = versionLine.checkedAt === undefined ? undefined : Date.parse(versionLine.checkedAt)
-  const checkingVersion = versionRequestedAt !== undefined && (checkedAt === undefined || !Number.isFinite(checkedAt) || checkedAt < versionRequestedAt)
-  useEffect(() => {
-    if (!checkingVersion) return
-    const timer = setTimeout(() => { setVersionRequestedAt(undefined); setVersionError('暂未收到宿主版本检查结果，请重试或使用插件市场。') },45_000)
-    return () => clearTimeout(timer)
-  }, [checkingVersion])
-  const checkedAgo = relativeTime(versionLine.checkedAt)
-  // The check runs on every start, so a snapshot older than a day means the
-  // write has not landed since: the numbers describe an earlier start, and the
-  // line says so in a colour rather than leaving the reader to do the date math.
-  const checkedStale = checkedAt !== undefined
-    && Number.isFinite(checkedAt)
-    && Date.now() - checkedAt > 86_400_000
   // Explains an empty model picker where the status line alone was not enough:
   // "未注册" states the symptom, not the cause or the fix.
   const routeProblem = useMemo(() => explainRouteProblem(routeState), [routeState])
@@ -178,31 +129,6 @@ export function OpenDesignSection({
     const timer = setTimeout(() => { setRefreshingSince(undefined); setRefreshError('暂未收到额度刷新结果，请检查连接后重试') }, 40_000)
     return () => { clearTimeout(timer) }
   }, [refreshing])
-
-  /**
-   * Record the current credits reading as the zero point.
-   *
-   * Plan credits accumulate over the window and include traffic this plugin
-   * never saw, so only an increment measured from a shared instant is
-   * comparable with the plugin's own total.
-   */
-  const align = (): void => {
-    if (usage === undefined) return
-    const widest = usage.windows.reduce<typeof usage.windows[number] | undefined>(
-      (best, window) => (best === undefined || window.durationSeconds > best.durationSeconds ? window : best),
-      undefined,
-    )
-    if (widest === undefined) return
-    const credits = Number(widest.usedCredits)
-    if (!Number.isFinite(credits)) return
-    const payload = {
-      at: Date.now(),
-      credits,
-      measuredUsd: report?.costUsd ?? 0,
-    }
-    void form.mutate([{ op: 'set', path: ['alignBaselineJson'], value: JSON.stringify(payload) }])
-      .catch((error: unknown) => { console.error('llm-opendesign-go: could not save the baseline', error) })
-  }
 
   /**
    * Flip the route switch. A refusal is surfaced instead of swallowed: the
@@ -304,7 +230,7 @@ export function OpenDesignSection({
           <ul className={styles.noticeList}>
             {routeProblem.causes.map((cause) => <li key={cause.text}>{cause.text}</li>)}
           </ul>
-          <div className={styles.noticeFoot}>详情见「高级 → 路由状态」。</div>
+          <div className={styles.noticeFoot}>详情见「概览 → 路由状态」。</div>
         </div>
       )}
 
@@ -350,68 +276,8 @@ export function OpenDesignSection({
       />
 
       {refreshError && <p role="alert" className={styles.routeLine}>{refreshError}</p>}
-      {usage !== undefined && usage.windows.length > 0 && <details className={styles.secondaryDetails}><summary>套餐对账（高级）</summary><BillingCard
-        snapshot={usage}
-        plan={plan}
-        measuredUsd={report?.costUsd}
-        baseline={baseline}
-        onAlign={usage === undefined ? undefined : align}
-        editable={editable}
-      /></details>}
-
-      <UsageCard report={report} />
-
-      </div>
-      <div role="tabpanel" id={`${tabId}-panel-advanced`} aria-labelledby={`${tabId}-advanced`} hidden={tab !== 'advanced'} className={styles.tabPanel}>
-      <div className={cx(
-        styles.versionBar,
-        versionState === 'outdated' && styles.versionBarAlert,
-        versionState === 'unknown' && styles.versionBarQuiet,
-      )}>
-        <span className={styles.versionNumber}>本机 {versionLine.current}</span>
-        <span className={styles.footerSep}>·</span>
-        <span>GitHub {versionLine.github === undefined ? '未知' : `v${versionLine.github}`}</span>
-        <span className={styles.footerSep}>·</span>
-        <span>GitHub 更新</span>
-        <span className={styles.footerSep}>·</span>
-        <span className={styles.versionState}>
-          {versionState === 'outdated'
-            ? '有新版本'
-            : versionState === 'current' ? '已是最新' : checkingVersion ? '检查中…' : versionLine.stale ? '上次查询结果' : versionLine.checkedAt ? '暂无法确认远端版本' : '尚未检查'}
-        </span>
-        <a className={styles.link} href={FORK_RELEASES_URL} target="_blank" rel="noreferrer noopener">查看版本发布</a>
-        <Button disabled={!editable || checkingVersion || upgrading} onClick={() => {
-          const now=Date.now()
-          setVersionRequestedAt(now); setVersionError(''); setConfirmVersion(undefined); setUpdateOutcome(undefined)
-          void form.mutate([{op:'set',path:['refreshNonce'],value:'version:'+now}]).then(ok => {if(ok===false){setVersionRequestedAt(undefined);setVersionError('宿主拒绝检查请求')}}).catch(()=>{setVersionRequestedAt(undefined);setVersionError('检查请求失败，请重试')})
-        }}>{checkingVersion ? '检查中…' : '检查更新'}</Button>
-        {versionState === 'outdated' && versionLine.github !== undefined && <Button variant="primary" disabled={checkingVersion || upgrading} onClick={() => setConfirmVersion(versionLine.github)}>升级到 v{versionLine.github}</Button>}
-        {confirmVersion !== undefined && <div className={styles.versionFoot}>
-          请先保存会话并备份 Profile 配置。支持 Git 原生升级的宿主会尝试恢复失败的旧版本；旧宿主或本地包不会自动卸载。
-          <Button variant="primary" disabled={upgrading} onClick={() => {
-            const target = confirmVersion
-            setConfirmVersion(undefined); setUpgrading(true); setUpdateOutcome(undefined)
-            void installFromGithub(target).then(setUpdateOutcome).finally(() => setUpgrading(false))
-          }}>确认升级</Button>
-          <Button disabled={upgrading} onClick={() => setConfirmVersion(undefined)}>取消</Button>
-        </div>}
-        {upgrading && <span role="status" className={styles.versionFoot}>宿主正在执行升级，请勿重复操作。</span>}
-        {versionError && <span role="alert" className={styles.versionFoot}>{versionError}</span>}
-        {updateOutcome && <span role="status" className={styles.versionFoot}>{updateOutcome.message}</span>}
-        {versionLine.stale && versionLine.writtenBy !== undefined && (
-          <span className={styles.versionFoot}>
-            上次查询记录（更新后尚未确认）
-          </span>
-        )}
-        {checkedAgo !== undefined && (
-          <span className={checkedStale ? styles.versionFootWarn : styles.versionFoot}>
-            上次检查：{checkedAgo}
-          </span>
-        )}
-        <span className={styles.versionFoot}>推荐在 DSH 插件 → 发现 中执行原生更新。<a href="https://github.com/code-new-bie/dsh-opendesign-go/blob/market/market.json" target="_blank" rel="noreferrer">插件索引</a></span>
-      </div>
-
-      <Card title="推理与显示" description="全局默认设置">
+      <p className={styles.routeLine}>v{PLUGIN_VERSION} · 模型交互及用量统计由 DSH 原生提供；请在 DSH 插件页面更新。</p>
+      <Card title="厂商配置与额度显示" description="同步到 DSH 原生自定义厂商">
         <Row
           label="在输入框下方显示额度"
           hint="在原生状态栏显示实际额度窗口和钱包余额，点击查看详情。"
@@ -448,7 +314,7 @@ export function OpenDesignSection({
         description="本插件在宿主里的注册结果，与额度无关。"
         actions={<Button onClick={()=>{
           const catalog=catalogForConfig(value)
-          const diagnostic={version:versionLine.current,protocol:value?.protocol,route:{registered:routeState?.registered,credentialResolved:routeState?.credentialResolved},quota:{asOf:usage?.asOf,tier:usage?.tier,errorKind:usage?.errorKind,windows:usage?.windows.map(w=>({durationSeconds:w.durationSeconds,status:w.status})),walletAvailable:usage?.wallet!==undefined},coverage:{checkedAt:catalog?.coverage?.checkedAt,status:catalog?.coverage?.status,modelCount:catalog?.ids.length,failures:catalog?.coverage?.failures},release:{checkedAt:versionLine.checkedAt,github:versionLine.github,stale:versionLine.stale}}
+          const diagnostic={version:PLUGIN_VERSION,protocol:value?.protocol,route:{registered:routeState?.registered,credentialResolved:routeState?.credentialResolved},quota:{asOf:usage?.asOf,tier:usage?.tier,errorKind:usage?.errorKind,windows:usage?.windows.map(w=>({durationSeconds:w.durationSeconds,status:w.status})),walletAvailable:usage?.wallet!==undefined},coverage:{checkedAt:catalog?.coverage?.checkedAt,status:catalog?.coverage?.status,modelCount:catalog?.ids.length,failures:catalog?.coverage?.failures}}
           // Explicit allowlist: no raw config, authorization headers, keys, account identifiers or response values.
           void (async()=>{try{await navigator.clipboard.writeText(JSON.stringify(diagnostic,null,2));setCopyNotice('已复制脱敏诊断')}catch{setCopyNotice('复制失败，请检查剪贴板权限')}})()
         }}>复制诊断</Button>}
@@ -466,7 +332,7 @@ export function OpenDesignSection({
               <span className={styles.footerSep}>·</span>
               <span>凭据={routeState.credentialResolved ? '已解析' : '未解析'}（{routeState.triedRef || '无'}）</span>
               <span className={styles.footerSep}>·</span>
-              <span>网关目录 {modelCount.count} 个</span>
+              <span>已注入 {routeState.modelCount} 个 · 网关目录 {modelCount.count} 个</span>
               {isBrowser && <span> · 已核实套餐覆盖 {catalogForConfig(value)?.ids.filter(id => coverageOf(catalogForConfig(value)?.coverage,id)==='included').length ?? 0} 个</span>}
               {routeState.lastError !== undefined && (
                 <>

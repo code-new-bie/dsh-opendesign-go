@@ -13,34 +13,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { OpenDesignSection } from '../src/client/Section.tsx'
 import type { OpenDesignConfig } from '../src/config-contract.ts'
-import { FORK_REPOSITORY } from '../src/update-check.ts'
 import { catalogScope } from '../src/catalog.ts'
 import { PLUGIN_VERSION } from '../src/config-contract.ts'
-import type { ConfigForm } from '../src/client/form.ts'
-
-/**
- * This build's version.
- *
- * The snapshot parser treats a field whose `current` is not this build as old
- * and drops its remote numbers, so the fixtures have to name the running build
- * rather than a literal: a hard-coded number would turn every case into the
- * "written by another build" one on the next version bump.
- */
-const CURRENT = PLUGIN_VERSION
-
-/** The next patch after {@link CURRENT}, used as "a newer version". */
-const NEWER = (() => {
-  const parts = CURRENT.split('.')
-  const last = Number.parseInt(parts[parts.length - 1] ?? '0', 10)
-  return [...parts.slice(0, -1), String(last + 1)].join('.')
-})()
-
-/** The patch before {@link CURRENT}, used as "a source that trails this build". */
-const OLDER = (() => {
-  const parts = CURRENT.split('.')
-  const last = Number.parseInt(parts[parts.length - 1] ?? '1', 10)
-  return [...parts.slice(0, -1), String(Math.max(0, last - 1))].join('.')
-})()
+import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 
 /**
  * A form stuck on one snapshot.
@@ -96,20 +71,7 @@ function render(value: OpenDesignConfig, overrides: { status?: string, writable?
     form: staticForm(value, overrides),
     execute: () => Promise.resolve('applied' as const),
     channelState: 'idle',
-    // Never called during a static render: both routes need a click. They are
-    // supplied so the prop shape stays honest rather than being cast away.
-    updateFromNpm: () => Promise.resolve({ ok: true, message: '' }),
-    installFromGithub: () => Promise.resolve({ ok: true, message: '' }),
-    updateState: () => 'ready',
   }))
-}
-
-/** A configuration carrying a version snapshot. */
-function withSnapshot(snapshot: Record<string, unknown>): OpenDesignConfig {
-  return {
-    ...BASE,
-    updateJson: JSON.stringify({ current: CURRENT, repository: FORK_REPOSITORY, ...snapshot }),
-  } as unknown as OpenDesignConfig
 }
 
 describe('settings section', () => {
@@ -121,7 +83,6 @@ describe('settings section', () => {
       '账号',
       '模型管理',
       '订阅额度',
-      '本地用量',
       '额度来源',
       '路由状态',
     ]) {
@@ -169,9 +130,6 @@ describe('settings section', () => {
       } as unknown as ConfigForm<OpenDesignConfig>,
       execute: () => Promise.resolve('applied' as const),
       channelState: 'idle',
-      updateFromNpm: () => Promise.resolve({ ok: true, message: '' }),
-      installFromGithub: () => Promise.resolve({ ok: true, message: '' }),
-      updateState: () => 'ready',
     }))
     expect(html).toContain('OpenDesign Go')
   })
@@ -186,35 +144,12 @@ describe('settings section', () => {
     expect(html).toMatch(/Chat Completions/)
   })
 
-  it('shows the version line even when there is nothing to install', () => {
-    const html = render(withSnapshot({ npm: OLDER, github: CURRENT, checkedAt: new Date().toISOString() }))
-    expect(html).toContain(`本机 ${CURRENT}`)
-    expect(html).toContain(`GitHub v${CURRENT}`)
-    expect(html).toContain('GitHub 更新')
-    expect(html).toContain('已是最新')
-    expect(html).not.toContain('一键更新')
-    expect(html).not.toContain('从 GitHub 装')
-  })
-
-  it('offers only a link to a verified fork release, never an upstream update', () => {
-    const githubOnly = render(withSnapshot({ npm: CURRENT, github: NEWER }))
-    expect(githubOnly).toContain('有新版本')
-    expect(githubOnly).toContain('查看版本发布')
-    expect(githubOnly).not.toContain('一键更新')
-    const npmOnly = render(withSnapshot({ npm: NEWER, github: CURRENT }))
-    expect(npmOnly).toContain('已是最新')
-    expect(npmOnly).not.toContain('一键更新')
-    expect(npmOnly).not.toContain('从 GitHub 装')
-  })
-
-  it('says it could not check rather than claiming to be current', () => {
-    // Both sources absent is the "did not answer" state; calling that "已是最新"
-    // would be a silent lie, and the user would stop looking for updates.
-    const html = render(withSnapshot({}))
-    expect(html).toContain('尚未检查')
-    expect(html).not.toContain('已是最新')
-    expect(html).toContain('GitHub 更新')
-    expect(html).toContain('GitHub 未知')
+  it('shows only the local version and delegates update and performance to DSH', () => {
+    const html = render(BASE)
+    expect(html).toContain('v'+PLUGIN_VERSION)
+    expect(html).toContain('DSH 插件页面更新')
+    expect(html).not.toContain('检查更新')
+    expect(html).not.toContain('本地用量')
   })
 
   it('shows the model count this build carries, not a stale cached one', () => {
@@ -241,15 +176,15 @@ describe('settings section', () => {
   })
 })
 
-it('renders exactly four standalone tabs with overview selected and three hidden panels', () => {
+it('renders exactly three standalone tabs with overview selected and two hidden panels', () => {
   const html = render(BASE)
-  expect(html.match(/role="tab"/g)).toHaveLength(4)
-  expect(html.match(/role="tabpanel"/g)).toHaveLength(4)
+  expect(html.match(/role="tab"/g)).toHaveLength(3)
+  expect(html.match(/role="tabpanel"/g)).toHaveLength(3)
   expect(html.match(/aria-selected="true"/g)).toHaveLength(1)
-  expect(html.match(/role="tabpanel"[^>]+hidden=""/g)).toHaveLength(3)
+  expect(html.match(/role="tabpanel"[^>]+hidden=""/g)).toHaveLength(2)
   expect(html).toContain('连接与账号')
   expect(html).toContain('概览')
-  expect(html).toContain('高级')
+  expect(html).not.toContain('套餐对账（高级）')
 })
 
 it('does not present a previous account or switch state as the current route', () => {
@@ -269,10 +204,10 @@ it('uses device quota source without presenting the desktop credential switch fo
   expect(html).toContain('设备授权')
   expect(html).not.toContain('使用本机 OpenDesign 的登录凭证')
 })
-it('offers accounting as a disclosure only after obtaining quota windows', () => {
+it('does not display independent accounting even after obtaining quota windows', () => {
   const html = render({...BASE,usageJson:JSON.stringify({asOf:new Date().toISOString(),tier:'plus',eligible:true,windows:[{status:'ok',durationSeconds:604800,usedCredits:'100',limitCredits:'1000',remainingCredits:'900',percentUsed:10,resetsAt:'2027-01-01T00:00:00Z'}]})})
-  expect(html).toContain('套餐对账（高级）')
-  expect(html).toMatch(/<details[^>]*><summary>套餐对账（高级）/)
+  expect(html).not.toContain('套餐对账（高级）')
+  expect(html).not.toContain('本地用量')
 })
 
 it('does not paint an old console-session error as the browser account quota',()=>{

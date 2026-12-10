@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { credentialKey } from '@deepseek-ai/dsh-credentials'
+import { credentialKey, credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { CredentialRecord, CredentialProvider } from '@deepseek-ai/dsh-credentials'
 import type { OpenDesignConfig } from './config-contract.ts'
 import { BROWSER_LOGIN_REF, browserAccount, officialBrowserGateway, workspaceFor } from './browser-account.ts'
@@ -31,6 +31,11 @@ export function parseBrowserGrant(value: CredentialRecord | undefined): BrowserG
   // Older v0.1.30 records may lack binding; derive a stable non-secret identifier from their high-entropy paired tokens.
   const binding = typeof p.binding === 'string' && /^[a-zA-Z0-9-]{1,128}$/u.test(p.binding) ? p.binding : createHash('sha256').update(JSON.stringify([p.runtimeKey,p.controlKey,p.workspaceId,p.memberId])).digest('hex')
   return { controlKey: p.controlKey, runtimeKey: p.runtimeKey, workspaceId: p.workspaceId, memberId: p.memberId, binding }
+}
+
+/** Grant-bound native credential reference; never contains the secret itself. */
+export function runtimeCredentialRef(grant: Pick<BrowserGrant,'binding'>) {
+  return credentialRef('OPENDESIGN_RUNTIME_' + createHash('sha256').update(grant.binding).digest('hex').toUpperCase())
 }
 
 export async function readBrowserGrant(store: CredentialProvider | undefined): Promise<BrowserGrant | undefined> {
@@ -94,13 +99,16 @@ export class BrowserLoginManager {
       commit: async (tokens, captured, signal) => {
         const grant = await verifyDeviceWorkspace(tokens, signal)
         let written = false
+        let prior: BrowserGrant | undefined
         await store.modifyRecord(BROWSER_GRANT_KEY, async previous => {
           signal.throwIfAborted()
           if (!officialBrowserGateway(this.config().baseURL) || JSON.stringify(previous) !== captured) throw new Error('配置或授权已改变')
+          prior = parseBrowserGrant(previous)
           written = true
           return { kind: 'grant', payload: { kind: 'device', ...grant } }
         })
         if (!written) throw new Error('凭据未保存')
+        if (prior !== undefined && prior.binding !== grant.binding && typeof store.unset === 'function') await store.unset(runtimeCredentialRef(prior))
       },
     })
   }
@@ -120,7 +128,9 @@ export class BrowserLoginManager {
   async logout(): Promise<BrowserLoginStatus> {
     const phase = this.login.status().state
     if (['launching', 'waiting', 'verifying'].includes(phase)) throw new Error('请先取消当前登录')
+    const prior = await readBrowserGrant(this.store)
     await this.store.deleteRecord(BROWSER_GRANT_KEY)
+    if (prior !== undefined && typeof this.store.unset === 'function') await this.store.unset(runtimeCredentialRef(prior))
     return this.status()
   }
   dispose(): void { this.login.dispose() }

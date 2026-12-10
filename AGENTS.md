@@ -33,3 +33,7 @@ Five canonical triage roles, each label string equal to its role name. See `docs
 ### Domain docs
 
 single-context. See `docs/agents/domain.md`.
+
+## 架构强约束（v0.1.39）
+
+本项目只负责 OpenDesign 自定义模型厂商自动配置、订阅授权、权益、目录、额度。若手动配置同一厂商时 DSH 已提供某项能力，插件不得重复实现。标准推理、流解析、工具、上下文、性能统计、更新均由 DSH 原生负责。不要增加无实际证据的预算限制、代理或重复账本。保持包名和 Provider ID；真实授权及原生模型行为验证通过后才能发布。
