@@ -48,7 +48,7 @@ jobs:
       - run: npm run compile
       - run: npm run test:ci
       - name: Verify reported DSH host version
-        if: runner.os == 'Linux' && (github.ref == 'refs/heads/fix/browser-login-rpc' || github.ref == 'refs/heads/fix/settings-unified' || github.ref == 'refs/heads/fix/live-quota-and-status')
+        if: runner.os == 'Linux' && (github.ref == 'refs/heads/fix/browser-login-rpc' || github.ref == 'refs/heads/fix/settings-unified' || github.ref == 'refs/heads/fix/live-quota-and-status' || github.ref == 'refs/heads/fix/v0.1.36-native-capabilities')
         env:
           HOST_MATRIX_VERSIONS: '0.2.2-rc.5'
         run: npm run test:hosts
@@ -136,7 +136,7 @@ jobs:
 
   sync-integration-dist:
     needs: candidate
-    if: github.event_name == 'push' && github.repository == 'code-new-bie/dsh-opendesign-go' && (github.ref == 'refs/heads/feat/browser-login' || github.ref == 'refs/heads/fix/browser-login-rpc' || github.ref == 'refs/heads/fix/settings-unified')
+    if: github.event_name == 'push' && github.repository == 'code-new-bie/dsh-opendesign-go' && (github.ref == 'refs/heads/feat/browser-login' || github.ref == 'refs/heads/fix/browser-login-rpc' || github.ref == 'refs/heads/fix/settings-unified' || github.ref == 'refs/heads/fix/v0.1.36-native-capabilities')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -173,6 +173,10 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f -A lib
+          if git diff --cached --quiet -- lib; then
+            echo "Verified distribution already synchronized."
+            exit 0
+          fi
           git commit --allow-empty -m "dist: v$version from $GITHUB_SHA"
           commit="$(git rev-parse HEAD)"
           ref="refs/heads/dist/candidate-v$version"
