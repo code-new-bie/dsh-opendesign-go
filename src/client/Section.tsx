@@ -120,7 +120,7 @@ export function OpenDesignSection({
   const versionLine = useMemo(() => parseForkVersionLine(value?.updateJson), [value?.updateJson])
   const versionState = forkVersionStateOf(versionLine)
   const checkedAt = versionLine.checkedAt === undefined ? undefined : Date.parse(versionLine.checkedAt)
-  const checkingVersion = versionRequestedAt !== undefined && (checkedAt === undefined || checkedAt < versionRequestedAt)
+  const checkingVersion = versionRequestedAt !== undefined && (checkedAt === undefined || !Number.isFinite(checkedAt) || checkedAt < versionRequestedAt)
   useEffect(() => {
     if (!checkingVersion) return
     const timer = setTimeout(() => { setVersionRequestedAt(undefined); setVersionError('暂未收到宿主版本检查结果，请重试或使用插件市场。') },45_000)
@@ -312,7 +312,7 @@ export function OpenDesignSection({
       <AccountsCard form={form} config={value} editable={editable} execute={execute} channelState={channelState} />
       {isBrowser ? <Card title="额度来源" description="使用当前浏览器授权读取实际套餐额度，不混用本机登录或其他账号。" badge={<Badge tone="ok">设备授权</Badge>} /> : <Card
         title="额度来源"
-        description="决定 5 小时 / 7 天额度从哪里读取。"
+        description="决定当前套餐额度从哪里读取。"
         badge={useVela ? <Badge tone="ok">本机登录</Badge> : <Badge>会话凭据</Badge>}
       >
         <Row
@@ -344,7 +344,6 @@ export function OpenDesignSection({
       <QuotaCard
         snapshot={usage}
         loading={false}
-        ledgerCostUsd={report?.costUsd}
         onRefresh={editable ? refreshQuota : undefined}
         refreshing={refreshing}
       />
@@ -377,7 +376,7 @@ export function OpenDesignSection({
         <span className={styles.versionState}>
           {versionState === 'outdated'
             ? '有新版本'
-            : versionState === 'current' ? '已是最新' : '暂无可确认的正式发布版本'}
+            : versionState === 'current' ? '已是最新' : checkingVersion ? '检查中…' : versionLine.stale ? '上次查询结果' : versionLine.checkedAt ? '暂无法确认远端版本' : '尚未检查'}
         </span>
         <a className={styles.link} href={FORK_RELEASES_URL} target="_blank" rel="noreferrer noopener">查看版本发布</a>
         <Button disabled={!editable || checkingVersion || upgrading} onClick={() => {
@@ -400,7 +399,7 @@ export function OpenDesignSection({
         {updateOutcome && <span role="status" className={styles.versionFoot}>{updateOutcome.message}</span>}
         {versionLine.stale && versionLine.writtenBy !== undefined && (
           <span className={styles.versionFoot}>
-            正在等待当前版本的宿主检查结果
+            上次查询记录（更新后尚未确认）
           </span>
         )}
         {checkedAgo !== undefined && (
@@ -414,7 +413,7 @@ export function OpenDesignSection({
       <Card title="推理与显示" description="全局默认设置">
         <Row
           label="在输入框旁显示额度"
-          hint="始终显示 5 小时与 7 天的剩余额度，点开可看每条窗口的明细与钱包余额。"
+          hint="显示当前套餐的剩余额度，点开查看各额度窗口与钱包余额。"
         >
           <Switch
             checked={value?.composerUsage ?? true}
