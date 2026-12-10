@@ -56,7 +56,7 @@ export function EntitlementCard({ form, config, editable }: {
     const excluded = ids.filter(id => coverageOf(coverage,id) === 'not-included').length
     const cachedCount = ids.filter(id => coverageOf(coverage,id) !== 'unknown' && coverage?.retryIds?.includes(id)).length
     const verified = ids.flatMap(id => { const time = coverageTime(coverage,id); return coverageOf(coverage,id) !== 'unknown' && time ? [time] : [] }).sort()
-    return <Card title="套餐权益" description="仅同步已核实覆盖的文本模型。" actions={<Button disabled={!editable || busy} onClick={() => { setBusy(true); setNotice(''); void form.set('refreshNonce','coverage:'+Date.now()).then(ok=>setNotice(ok===false?'宿主拒绝刷新':'')).catch(()=>setNotice('刷新请求失败')).finally(()=>setBusy(false)) }}>刷新权益</Button>}>
+    return <Card title="套餐权益" description="仅同步已核实覆盖的文本模型。刷新权益将重新核验全部模型。" actions={<Button disabled={!editable || busy} onClick={() => { setBusy(true); setNotice(''); void form.set('refreshNonce','coverage:'+Date.now()).then(ok=>setNotice(ok===false?'宿主拒绝刷新':'')).catch(()=>setNotice('刷新请求失败')).finally(()=>setBusy(false)) }}>刷新权益</Button>}>
       <Hint>套餐覆盖 {included} · 非覆盖 {excluded} · 待核实 {ids.length-included-excluded}</Hint>
       <Hint>每 30 分钟自动刷新 · 缓存最长 24 小时</Hint>
       {coverage && <Hint>最近查询：{new Date(coverage.checkedAt).toLocaleString()} · {coverage.status === 'invalid' ? '已失效' : coverage.status === 'partial' ? '部分未核实' : '查询完成'}{cachedCount > 0 ? ' · 复用 '+cachedCount+' 个有效缓存' : ''}</Hint>}

@@ -150,3 +150,37 @@ it('classifies unsupported image preflight fields without inferring entitlement 
   expect(schemaOnlyFailures({...result,failures:{'gpt-image-2':'http-429'}})).toBe(false)
   expect(preflightIssue({...preflight('gpt-image-2'),funding:'unrecognized'},grant,'gpt-image-2')).toBe('schema-funding')
 })
+
+describe('bounded concurrent sync',()=>{
+  it('uses six workers for a 59 model cold directory without guessing coverage',async()=>{
+    let active=0,peak=0
+    const ids=Array.from({length:59},(_,i)=>'model-'+i)
+    const fetcher=vi.fn(async(url:string)=>{
+      if(url.endsWith('/workspaces/current'))return scopeReply()
+      active++;peak=Math.max(peak,active)
+      await new Promise(resolve=>setTimeout(resolve,2))
+      active--
+      return reply(preflight(new URL(url).searchParams.get('modelId')!,true))
+    })
+    const result=await readModelCoverage(grant,ids,new AbortController().signal,fetcher as unknown as typeof fetch)
+    expect(peak).toBe(6)
+    expect(fetcher).toHaveBeenCalledTimes(60)
+    expect(result.status).toBe('complete')
+    expect(ids.every(id=>result.models[id]==='included')).toBe(true)
+    fetcher.mockClear()
+    const cached=await readModelCoverage(grant,ids,new AbortController().signal,fetcher as unknown as typeof fetch,{previous:result})
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(cached.models).toEqual(result.models)
+    await readModelCoverage(grant,ids,new AbortController().signal,fetcher as unknown as typeof fetch,{previous:cached,force:true})
+    expect(fetcher).toHaveBeenCalledTimes(60)
+  })
+  it('stops dispatching new rows after a rate limit and keeps them unknown',async()=>{
+    const ids=Array.from({length:59},(_,i)=>'limited-'+i)
+    const fetcher=vi.fn(async(url:string)=>url.endsWith('/workspaces/current')?scopeReply():new Response(null,{status:429}))
+    const result=await readModelCoverage(grant,ids,new AbortController().signal,fetcher as unknown as typeof fetch)
+    expect(fetcher).toHaveBeenCalledTimes(7)
+    expect(result.retryIds).toHaveLength(59)
+    expect(result.status).toBe('partial')
+    expect(ids.every(id=>result.models[id]==='unknown')).toBe(true)
+  })
+})

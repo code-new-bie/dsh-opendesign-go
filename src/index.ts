@@ -357,6 +357,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   let lastCatalog: { ref: string, scope: string, key: string, asOf: string, ids: string[], imageIds: string[], metadata: Record<string, GatewayModelMetadata> } | undefined
   let liveCatalog: { scope: string, json: string } | undefined
   let coverageAbort: AbortController | undefined
+  let catalogInFlight = false
   let browserRetry = 0
   let nextBrowserRefreshAt = 0
   const scheduleBrowserRefresh = (state: 'complete' | 'partial' | 'invalid', snapshot?: CoverageSnapshot): void => {
@@ -379,7 +380,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     const c = current()
     return { ...c, catalogJson: liveCatalog?.scope === catalogScope(c) ? liveCatalog.json : '{"source":"fallback","ids":[],"imageIds":[]}' }
   }
-  const publishCatalog = async (ref: string, key: string, check: number, forceCoverage = false): Promise<void> => {
+  const publishCatalog = async (ref: string, key: string, check: number, signal: AbortSignal, forceCoverage = false): Promise<void> => {
     const write = fieldWriterOf(ctx)
     const config = current()
     const baseURL = config.baseURL
@@ -404,7 +405,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       announceModelChanges()
     }
     ctx.logger.info(`llm-opendesign-go: requesting model directory for ${ref}`)
-    const result = await readGatewayModels(baseURL, key, undefined, undefined, ref === BROWSER_LOGIN_REF ? workspaceFor(config, ref) : undefined)
+    const result = await readGatewayModels(baseURL, key, undefined, undefined, ref === BROWSER_LOGIN_REF ? workspaceFor(config, ref) : undefined, signal)
     if (check !== routeCheck || scope !== catalogScope(current()) || !current().enabled) return
     const entries = result.ok ? result.entries.filter(entry => isSupportedOutput(entry.outputModalities)) : undefined
     const transientDirectory = !result.ok && (result.reason === 'network' ||
@@ -456,11 +457,9 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
             coverage:{...cached.coverage,...trimmed,models:trimmed.models,verifiedAt:trimmed.verifiedAt}})}
           announceModelChanges()
         }
-        const controller = new AbortController()
-        coverageAbort = controller
-        coverage = await readModelCoverage(grant,split.ids,controller.signal,undefined,{previous:cached?.coverage,force:forceCoverage})
+        coverage = await readModelCoverage(grant,split.ids,signal,undefined,{previous:cached?.coverage,force:forceCoverage})
         const after = await browserGrantFor(browserStore,current())
-        if (controller.signal.aborted || check !== routeCheck || scope !== catalogScope(current()) || !current().enabled) return
+        if (signal.aborted || check !== routeCheck || scope !== catalogScope(current()) || !current().enabled) return
         if (after?.binding !== grant.binding) {
           liveCatalog = undefined
           scheduleBrowserRefresh('invalid')
@@ -693,6 +692,8 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     forceCoverage = false,
   ): void => {
     coverageAbort?.abort()
+    const controller = new AbortController()
+    coverageAbort = controller
     const check = ++routeCheck
     catalogRetry.dispose()
     const config = current()
@@ -705,7 +706,8 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       withdraw()
     }
     pendingCatalog=liveCatalog===undefined
-    if (!config.enabled) { pendingCatalog=false; announceModelChanges(); return }
+    if (!config.enabled) { catalogInFlight=false; pendingCatalog=false; announceModelChanges(); return }
+    catalogInFlight=true
     if (browserAccount(config)) {
       if (forceCoverage) browserRetry = 0
       nextBrowserRefreshAt = Number.POSITIVE_INFINITY
@@ -744,7 +746,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
         activeCredential = {scope,ref}
       }
       announceModelChanges()
-      await publishCatalog(ref,key,check,forceCoverage)
+      await publishCatalog(ref,key,check,controller.signal,forceCoverage)
       if (isCurrent()) {pendingCatalog=false;announceModelChanges()}
     })().catch(() => {
       if (!isCurrent()) return
@@ -754,7 +756,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       if (browserAccount(config)) scheduleBrowserRefresh('partial')
       pendingCatalog=false
       requestProfile(undefined,'原生凭据或模型同步失败，请检查宿主日志及授权状态')
-    })
+    }).finally(()=>{if(check===routeCheck)catalogInFlight=false})
   }
 
   // A registered route still needs a fresh catalog when account or gateway
@@ -772,12 +774,17 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       const next = routeKey()
       const now = Date.now()
       const config = current()
-      const changed = next !== previous || (routeNonce !== config.refreshNonce && !/^(quota|version):/u.test(config.refreshNonce))
+      const identityChanged = next !== previous
+      const requested = routeNonce !== config.refreshNonce && !/^(quota|version):/u.test(config.refreshNonce)
+      const forceCoverage = requested && config.refreshNonce.startsWith('coverage:')
       routeNonce = config.refreshNonce
-      if (!changed && (!config.enabled || (browserAccount(config) ? now < nextBrowserRefreshAt : now - refreshedAt < 300_000))) return
+      // Normal refresh reuses fresh per-model authorizations; duplicate normal
+      // clicks join active sync. Identity changes and explicit full checks supersede it.
+      if (!identityChanged && !forceCoverage && catalogInFlight) return
+      if (!identityChanged && !requested && (!config.enabled || (browserAccount(config) ? now < nextBrowserRefreshAt : now - refreshedAt < 300_000))) return
       previous = next
       refreshedAt = now
-      syncRoute(undefined,changed)
+      syncRoute(undefined,forceCoverage)
     }, FAST_WATCH_MS)
     return () => {
       clearInterval(timer)

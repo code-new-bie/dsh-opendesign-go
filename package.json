@@ -1,6 +1,6 @@
 {
   "name": "dsh-opendesign-go",
-  "version": "0.1.39",
+  "version": "0.1.40",
   "description": "OpenDesign subscription custom-provider configuration bridge for DeepSeek Harness",
   "type": "module",
   "license": "MIT",
@@ -35,7 +35,8 @@
     "./remote": {
       "types": "./lib/types/browser-remote.d.ts",
       "default": "./lib/remote.js"
-    }
+    },
+    "./cordis.patch.yml": "./cordis.patch.yml"
   },
   "files": [
     "lib",

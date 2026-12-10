@@ -3,6 +3,7 @@ import type { BrowserGrant } from './browser-grant.ts'
 import { verifyDeviceWorkspace, WorkspaceVerificationError, transientHttp } from './browser-grant.ts'
 import type { CoverageSnapshot, ModelCoverage } from './model-coverage.ts'
 import { coverageDueIds, reuseCoverage } from './model-coverage.ts'
+const PREFLIGHT_CONCURRENCY = 6
 const BASE = 'https://amr-api.open-design.ai/api/v1'
 const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 
@@ -74,11 +75,12 @@ export async function readModelCoverage(
   }
   let next = 0
   let fatal = false
+  let rateLimited = false
   const tiers = new Set<string>()
   const confirmed = new Set<string>()
   const clear = (id: string) => { models[id] = 'unknown'; delete verifiedAt[id] }
-  await Promise.all(Array.from({length:Math.min(3,targets.length)},async()=>{
-    while (!deadline.aborted && !fatal && next < targets.length) {
+  await Promise.all(Array.from({length:Math.min(PREFLIGHT_CONCURRENCY,targets.length)},async()=>{
+    while (!deadline.aborted && !fatal && !rateLimited && next < targets.length) {
       const id = targets[next++]
       if (id === undefined) break
       const url = `${BASE}/workspaces/${encodeURIComponent(grant.workspaceId)}/billing/preflight?modelId=${encodeURIComponent(id)}`
@@ -87,7 +89,13 @@ export async function readModelCoverage(
       try {
         const response = await fetcher(url,{method:'GET',redirect:'error',credentials:'omit',headers:{authorization:`Bearer ${grant.controlKey}`,accept:'application/json'},signal:requestSignal})
         if (response.status === 401 || response.status === 403 || response.redirected || (response.url && response.url !== url)) { fatal = true; break }
-        if (!response.ok) { failures[id]=`http-${response.status}`; if (!transientHttp(response.status)) clear(id); continue }
+        if (!response.ok) {
+          failures[id]=`http-${response.status}`
+          if (!transientHttp(response.status)) clear(id)
+          // Finish already-started requests, but do not send another wave into a rate limit.
+          if (response.status===429) rateLimited=true
+          continue
+        }
         let value: unknown
         try { value = await response.json() } catch { if (!requestSignal.aborted) { failures[id]='invalid-json'; clear(id) }; continue }
         // A response that explicitly belongs to a different identity invalidates the entire batch.
