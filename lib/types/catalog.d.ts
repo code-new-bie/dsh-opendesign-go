@@ -16,6 +16,7 @@
  */
 import type { ModelModality } from '@deepseek-ai/dsh-llm';
 import { PROVIDER_ID } from './config-contract.ts';
+import type { GatewayModelMetadata } from './model-params.ts';
 /** One advertised model row. */
 export interface CatalogModel {
     /** Exact model id accepted by `GenerateOptions.model`. */
@@ -30,6 +31,7 @@ export interface CatalogModel {
      * both kinds stay selectable.
      */
     readonly imageGeneration?: true;
+    readonly metadata?: GatewayModelMetadata;
 }
 /**
  * The Design Plan models a Go subscription grants, in display order.
@@ -66,6 +68,10 @@ export interface CatalogSnapshot {
     readonly asOf: string | undefined;
     /** Whether the ids came from the gateway or from the bundled list. */
     readonly source: CatalogSource;
+    /** Non-secret configuration identity. Legacy snapshots have no scope. */
+    readonly scope?: string;
+    readonly accountRef?: string;
+    readonly metadata?: Readonly<Record<string, GatewayModelMetadata>>;
     /** Model ids in display order. Empty is a real answer, not a missing one. */
     readonly ids: readonly string[];
     /**
@@ -120,5 +126,11 @@ export declare function catalogRowsOf(snapshot: CatalogSnapshot | undefined): re
  * @returns true when this entry must be sent to the image endpoint.
  */
 export declare function isImageModel(id: string, outputModalities?: readonly string[]): boolean;
+/** Non-secret configuration identity; never contains API keys. */
+export declare function catalogScope(config: Pick<import('./config-contract.ts').OpenDesignConfig, 'apiKeyEnv' | 'baseURL' | 'autoSwitch' | 'accounts' | 'workspaceId'>): string;
+/** Do not advertise an old or different account's cached list. */
+export declare function catalogForConfig(config: import('./config-contract.ts').OpenDesignConfig | undefined): CatalogSnapshot | undefined;
+/** Only text and image generation outputs have implemented routes. */
+export declare function isSupportedOutput(modalities: readonly string[] | undefined): boolean;
 /** Route this catalog belongs to. */
 export { PROVIDER_ID };

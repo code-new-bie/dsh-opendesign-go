@@ -1,16 +1,11 @@
 /**
  * Read the model catalog the gateway grants this account.
  *
- * `GET {baseURL}/models` answers per entitlement: a Go key returns the fourteen
- * Design Plan models, and a Plus or Pro key returns those plus the models that
- * tier pays for. That makes it the only source that cannot disagree with what
- * the account may actually call — a hard-coded table either omits a tier's
- * models or advertises models the account cannot use, and the second failure is
- * a 403 the user sees as "the plugin is broken".
+ * GET /models describes the gateway directory visible to the supplied key.
+ * Visibility is not proof of remaining credits or a successful inference call.
  *
- * The shape is the gateway's own, so several plausible envelopes are accepted
- * and anything unrecognised reads as "no catalog this start" rather than an
- * error. The caller falls back to the bundled list.
+ * The shape is the gateway's own, so several plausible envelopes are accepted.
+ * An unrecognised or malformed nonempty list is not an entitlement result.
  *
  * One field matters beyond the id: whether the entry produces text. The catalog
  * mixes chat models and image-generation models, and the two need different
@@ -18,6 +13,7 @@
  *
  * @module dsh-opendesign-go/catalog-fetch
  */
+import type { GatewayModelMetadata } from './model-params.ts';
 /** One catalog entry as the gateway described it. */
 export interface GatewayModelEntry {
     /** Exact model id. */
@@ -29,6 +25,7 @@ export interface GatewayModelEntry {
      * that decides what counts as an image model, so the fetch stays a parser.
      */
     readonly outputModalities?: readonly string[];
+    readonly metadata?: GatewayModelMetadata;
 }
 /**
  * Ask the gateway which models this account may use.
@@ -41,4 +38,14 @@ export interface GatewayModelEntry {
  * @param timeoutMs - request deadline.
  * @returns the entries, or undefined when the catalog could not be read.
  */
+export type GatewayCatalogResult = {
+    readonly ok: true;
+    readonly entries: GatewayModelEntry[];
+} | {
+    readonly ok: false;
+    readonly reason: 'auth' | 'http' | 'invalid' | 'network';
+    readonly status?: number;
+};
+export declare function readGatewayModels(baseURL: string, apiKey: string, fetchImpl?: typeof fetch, timeoutMs?: number): Promise<GatewayCatalogResult>;
+/** Compatibility wrapper for callers that only need the model list. */
 export declare function fetchGatewayModels(baseURL: string, apiKey: string, fetchImpl?: typeof fetch, timeoutMs?: number): Promise<GatewayModelEntry[] | undefined>;

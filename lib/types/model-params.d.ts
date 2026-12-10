@@ -37,6 +37,21 @@ export interface ModelParamOverride {
     readonly contextWindow?: number;
     readonly maxTokens?: number;
 }
+/** Optional, bounded model metadata advertised by the gateway. */
+export interface GatewayModelMetadata {
+    /** Console-facing gateway input budget, not a measured hard context limit. */
+    readonly contextBudget?: number;
+    readonly cost?: string;
+    readonly capability?: string;
+    readonly isDefault?: true;
+    readonly name?: string;
+    readonly contextWindow?: number;
+    readonly maxTokens?: number;
+    readonly inputModalities?: readonly ModelModality[];
+    readonly reasoningEfforts?: readonly ReasoningEffortName[];
+}
+/** Validate untrusted catalog fields before persisting or using them. */
+export declare function sanitizeGatewayMetadata(raw: unknown): GatewayModelMetadata | undefined;
 /**
  * Model limits, taken from each vendor's own documentation.
  *
@@ -93,7 +108,7 @@ export declare function parseModelParams(raw: string | undefined): Record<string
  * @returns the effective parameters; an id the table does not carry gets
  * {@link GENERIC_DEFAULTS}, because the gateway granted it and it is callable.
  */
-export declare function paramsOf(model: string, overrides: Readonly<Record<string, ModelParamOverride>> | undefined): ModelParams;
+export declare function paramsOf(model: string, overrides: Readonly<Record<string, ModelParamOverride>> | undefined, metadata?: GatewayModelMetadata): ModelParams;
 /**
  * Every reasoning effort any model on this plan accepts, ordered weakest first.
  *
