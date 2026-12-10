@@ -8,6 +8,8 @@
  *
  * @module dsh-opendesign-go/usage-contract
  */
+import type { OpenDesignConfig } from './config-contract.ts'
+import { browserAccount, workspaceFor } from './browser-account.ts'
 import type { ModelTotals, UsageReport } from './usage-ledger.ts'
 
 // The label is shared with the page's billing view, which renders the same
@@ -69,6 +71,8 @@ export interface UsageSnapshot {
   readonly note?: string
   /** Identifies a device reading without storing credentials. */
   readonly deviceBinding?: string
+  /** Public account/source/workspace identity, never a credential value. */
+  readonly quotaScope?: string
   /**
    * When the last read was *attempted*, ISO timestamp.
    *
@@ -204,6 +208,7 @@ export function parseUsage(raw: string | undefined): UsageSnapshot | undefined {
     windows,
     ...(typeof row.error === 'string' ? { error: row.error } : {}),
     ...(typeof row.note === 'string' ? { note: row.note } : {}),
+    ...(typeof row.quotaScope === 'string' ? {quotaScope:row.quotaScope} : {}),
     ...(typeof row.deviceBinding === 'string' && /^[a-zA-Z0-9-]{1,128}$/u.test(row.deviceBinding) ? {deviceBinding:row.deviceBinding} : {}),
     ...(['auth','permission','network','response','identity'].includes(String(row.errorKind)) ? { errorKind: row.errorKind as NonNullable<UsageSnapshot['errorKind']> } : {}),
     ...(typeof row.attemptedAt === 'string' ? { attemptedAt: row.attemptedAt } : {}),
@@ -243,4 +248,21 @@ export function retainedReading(lastGood: UsageSnapshot, failed: UsageSnapshot):
   // A failure without a message would be the worst outcome: stale figures with
   // no sign that they are stale, so the fallback keeps the page honest.
   return { ...lastGood, error: failed.error ?? '额度读取失败', ...(failed.errorKind ? {errorKind:failed.errorKind}: {}) }
+}
+
+/** Shared scope for settings, composer and host. Excludes unrelated accounts. */
+export function quotaScopeOf(config: OpenDesignConfig): string {
+  const device=browserAccount(config)
+  return JSON.stringify([config.apiKeyEnv,workspaceFor(config,config.apiKeyEnv),device?'device':config.useVelaCredential?'vela':'console',device?config.baseURL:config.useVelaCredential?'':config.sessionRef])
+}
+/** Old device readings without a binding are never current account data. */
+export function usageForConfig(config:OpenDesignConfig|undefined,binding?:string): UsageSnapshot|undefined {
+  if (!config) return undefined
+  const s=parseUsage(config.usageJson)
+  if (!s || (s.quotaScope!==undefined && s.quotaScope!==quotaScopeOf(config))) return undefined
+  if (browserAccount(config)) {
+    if (!s.deviceBinding) return s.quotaScope===quotaScopeOf(config)&&s.error&&s.windows.length===0&&!s.wallet?s:undefined
+    if (binding && binding!==s.deviceBinding) return undefined
+  } else if (s.deviceBinding) return undefined
+  return s
 }
