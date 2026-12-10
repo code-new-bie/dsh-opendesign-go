@@ -223,6 +223,7 @@ export function ModelsCard({ form, config, editable }: {
           const on = permitted && isModelEnabled(model.id, enabled)
           const billing = subscriptionModelOf(model.id)
           const actualCoverage = coverageOf(catalog?.coverage, model.id)
+          const cachedCoverage = catalog?.error !== undefined || catalog?.coverage?.retryIds?.includes(model.id) === true
           return (
             <div key={model.id} className={cx(styles.model, !on && styles.modelOff)}>
               <div className={styles.modelTop}>
@@ -233,7 +234,7 @@ export function ModelsCard({ form, config, editable }: {
                     <span className={styles.modelId}>{model.id}</span>
                     {model.metadata?.cost !== undefined && <span className={styles.modelId}>网关成本等级：{model.metadata.cost}（非套餐倍率）</span>}
                     {model.imageGeneration !== true && model.metadata?.contextWindow !== undefined && <span className={styles.modelId}>网关声明：上下文 {tokens(model.metadata.contextWindow)}{model.metadata.contextBudget !== undefined ? ` · 输入预算 ${tokens(model.metadata.contextBudget)}` : ''}{model.metadata.maxTokens !== undefined ? ` · 输出预算 ${tokens(model.metadata.maxTokens)}` : ''}</span>}
-                    {strict && <span className={styles.modelId}>{livePolicy ? actualCoverage === 'included' ? '套餐覆盖 · 已核验' : actualCoverage === 'not-included' ? '非套餐覆盖 · 已拦截' : '权益未核实 · 已拦截' : permitted ? '已确认 · 允许调用' : '未通过确认 · 阻止调用'}</span>}
+                    {strict && <span className={styles.modelId}>{livePolicy ? actualCoverage === 'included' ? cachedCoverage ? '套餐覆盖 · 有效缓存' : '套餐覆盖 · 已核验' : actualCoverage === 'not-included' ? '非套餐覆盖 · 已拦截' : '权益未核实 · 已拦截' : permitted ? '已确认 · 允许调用' : '未通过确认 · 阻止调用'}</span>}
                     <span className={styles.modelId}>{billing.kind === 'coding' ? `官网参考 · Coding Plan 常规倍率 ${billing.multiplier}×（参考）` : billing.kind === 'flagship' || billing.kind === 'media' ? `${billing.kind === 'media' ? '媒体模型' : '旗舰模型'} · Go ${billing.minimumTier === 'plus' ? 'Plus' : 'Pro'} 起` : '官网归属待核验'}</span>
                   </div>
                 </div>
