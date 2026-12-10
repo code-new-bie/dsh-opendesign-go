@@ -138,3 +138,11 @@
   .editor { padding-left:0; }
 }
 @media(max-width:400px) { .editorRow { grid-template-columns:1fr; } }
+
+.model { gap:8px; padding:12px 0; }
+.modelMain { align-items:center; flex:1; }
+.modelName { font-weight:500; line-height:1.4; overflow-wrap:anywhere; }
+.modelText { gap:4px; }
+.modelSide { flex-shrink:0; max-width:48%; }
+.modelSide > button { flex-shrink:0; }
+@media(max-width:720px) { .modelSide { max-width:100%; } }
