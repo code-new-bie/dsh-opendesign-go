@@ -5,7 +5,7 @@
 | 来源 | 回答什么 | 需要凭据 | 代码 |
 | --- | --- | --- | --- |
 | 本地账本 | 经本插件的请求，哪个模型花了多少 token、折合多少钱 | 不需要 | `src/usage-ledger.ts`、`src/ledger-store.ts` |
-| 订阅额度 | OpenDesign 侧真实的 5 小时 / 7 天窗口还剩多少 | 需要（设备授权、`vela` 或控制台会话） | `src/browser-quota.ts`、`src/vela-billing.ts`、`src/usage.ts` |
+| 订阅额度 | OpenDesign 侧实际返回的套餐额度窗口还剩多少 | 需要（设备授权、`vela` 或控制台会话） | `src/browser-quota.ts`、`src/vela-billing.ts`、`src/usage.ts` |
 
 前者是「我能操作的」，后者是「我实际被扣的」。两者不可互推，所以分开显示，不合并成一个数字。
 
@@ -151,7 +151,7 @@ Go 档月费 $10。官方[额度页](https://open-design.ai/model-credits/)给�
 
 进度条按剩余百分比绘制，因为 OpenDesign 控制台本身报「剩余 88%」；用已用占比绘制会让同一数据在两个界面呈现相反的观感。配色阈值：剩余 ≤ 25% 变黄，≤ 5% 变红。
 
-窗口标签由 `durationSeconds` 反推（18,000 秒 → 「5 小时」，604,800 秒 → 「7 天」），不硬编码，套餐改窗口长度时描述自动跟随。胶囊里为省地方用缩写（`5h` / `7d`），规则同一套，见 `compactWindowLabel`。
+只展示服务端实际返回的额度窗口；套餐没有 5 小时限制时不补造窗口。窗口标签由 `durationSeconds` 反推（18,000 秒 → 「5 小时」，604,800 秒 → 「7 天」），不硬编码，套餐改窗口长度时描述自动跟随。胶囊里为省地方用缩写（`5h` / `7d`），规则同一套，见 `compactWindowLabel`。
 
 ## 输入框胶囊
 

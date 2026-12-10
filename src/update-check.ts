@@ -367,6 +367,12 @@ export function parseForkVersionLine(raw: string | undefined): VersionLine {
     const row = JSON.parse(raw ?? '')
     if (row?.repository === FORK_REPOSITORY) {
       const line = parseVersionLine(raw)
+      // A verified release from this same fork remains useful after an upgrade.
+      // It is informational until the new build completes its own check.
+      if (line.stale) {
+        const github = typeof row.github === 'string' && /^\d+\.\d+\.\d+$/u.test(row.github) ? row.github : undefined
+        return {...line, github, checkedAt: textOf(row.checkedAt), aheadOf: []}
+      }
       return { ...line, npm: undefined, aheadOf: line.aheadOf.filter(source => source === 'github') }
     }
   } catch { /* invalid cache */ }
@@ -374,6 +380,7 @@ export function parseForkVersionLine(raw: string | undefined): VersionLine {
 }
 
 export function forkVersionStateOf(line: VersionLine): VersionState {
+  if (line.stale) return 'unknown'
   if (line.aheadOf.includes('github')) return 'outdated'
   return line.github === undefined ? 'unknown' : 'current'
 }

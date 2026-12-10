@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { parsePreflight, readModelCoverage } from '../src/billing-preflight.ts'
-import { coverageOf, coverageDueIds, coverageTime, retryDelay, COVERAGE_MAX_AGE_MS, COVERAGE_REFRESH_MS, parseCoverage } from '../src/model-coverage.ts'
+import { parsePreflight, preflightIssue, readModelCoverage } from '../src/billing-preflight.ts'
+import { schemaOnlyFailures, coverageOf, coverageDueIds, coverageTime, retryDelay, COVERAGE_MAX_AGE_MS, COVERAGE_REFRESH_MS, parseCoverage } from '../src/model-coverage.ts'
 import { catalogScope } from '../src/catalog.ts'
 import { permitsModel, strictEntitlements } from '../src/entitlement.ts'
 import type { BrowserGrant } from '../src/browser-grant.ts'
@@ -139,4 +139,14 @@ it('prioritizes unknown due models and preserves sanitized failure categories',a
   expect(parseCoverage(result,['a','b'])?.failures).toEqual(result.failures)
   expect(coverageOf(result,'a')).toBe('included')
   expect(coverageOf(result,'b')).toBe('unknown')
+})
+
+it('classifies unsupported image preflight fields without inferring entitlement or retrying rapidly',async()=>{
+  const f=async(url:string)=>url.endsWith('/workspaces/current')?scopeReply():reply({...preflight('gpt-image-2'),modelCovered:undefined})
+  const result=await readModelCoverage(grant,['gpt-image-2'],new AbortController().signal,f as typeof fetch)
+  expect(result.models['gpt-image-2']).toBe('unknown')
+  expect(result.failures?.['gpt-image-2']).toBe('schema-model-covered')
+  expect(schemaOnlyFailures(result)).toBe(true)
+  expect(schemaOnlyFailures({...result,failures:{'gpt-image-2':'http-429'}})).toBe(false)
+  expect(preflightIssue({...preflight('gpt-image-2'),funding:'unrecognized'},grant,'gpt-image-2')).toBe('schema-funding')
 })

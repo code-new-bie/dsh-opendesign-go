@@ -21,7 +21,7 @@ import { BROWSER_LOGIN_REF, browserAccount, workspaceFor } from './browser-accou
 import { BROWSER_GRANT_KEY, browserGrantFor, transientHttp } from './browser-grant.ts'
 import { BrowserLoginService } from './browser-login-service.ts'
 import { readModelCoverage } from './billing-preflight.ts'
-import { COVERAGE_REFRESH_MS, coverageFresh, coverageOf, coverageTime, retryDelay, reuseCoverage } from './model-coverage.ts'
+import { COVERAGE_REFRESH_MS, coverageFresh, coverageOf, coverageTime, retryDelay, schemaOnlyFailures, reuseCoverage } from './model-coverage.ts'
 import type { CoverageSnapshot } from './model-coverage.ts'
 import { LlmError, assertUsableApiKey } from '@deepseek-ai/dsh-llm'
 import type { AdapterRegistrationHandle } from '@deepseek-ai/dsh-llm'
@@ -409,7 +409,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   const scheduleBrowserRefresh = (state: 'complete' | 'partial' | 'invalid', snapshot?: CoverageSnapshot): void => {
     const now = Date.now()
     if (state === 'partial') {
-      nextBrowserRefreshAt = now + retryDelay(browserRetry)
+      nextBrowserRefreshAt = now + (schemaOnlyFailures(snapshot) ? COVERAGE_REFRESH_MS : retryDelay(browserRetry))
       browserRetry = Math.min(browserRetry + 1, 3)
       return
     }
@@ -579,16 +579,22 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   }
 
   let versionBusy = false
+  let versionQueued = false
   let versionDisposed = false
   let versionNonce = current().refreshNonce
   const versionTick = async (): Promise<void> => {
-    if (versionBusy || versionDisposed) return
+    if (versionDisposed) return
+    if (versionBusy) { versionQueued = true; return }
     if (versionRetryTimer !== undefined) clearTimeout(versionRetryTimer)
     versionBusy = true
     let ok = false
     try { ok = await checkVersions() } finally {
       versionBusy = false
-      if (!versionDisposed) versionRetryTimer = setTimeout(() => { void versionTick() }, ok ? 30 * 60_000 : VERSION_RECHECK_MS)
+      if (!versionDisposed) {
+        const delay = versionQueued ? 0 : ok ? 30 * 60_000 : VERSION_RECHECK_MS
+        versionQueued = false
+        versionRetryTimer = setTimeout(() => { void versionTick() }, delay)
+      }
     }
   }
   ctx.effect(() => {
@@ -806,7 +812,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     if (registration === undefined) { announcedModels = ''; return }
     const c = configForRoute()
     const catalog = catalogForConfig(c)
-    const fingerprint = JSON.stringify([catalog?.source, catalog?.accountRef, catalog?.ids, catalog?.imageIds, catalog?.metadata, catalog?.ids.map(id => coverageOf(catalog.coverage,id)), catalog?.coverage?.tier, c.modelParamsJson, c.enabledModelsJson, c.verifiedModelsJson])
+    const fingerprint = JSON.stringify([catalog?.source, catalog?.accountRef, catalog?.ids, catalog?.imageIds, catalog?.metadata, catalog?.ids.map(id => coverageOf(catalog.coverage,id)), catalog?.coverage?.tier, c.protocol, c.modelParamsJson, c.enabledModelsJson, c.verifiedModelsJson])
     if (fingerprint === announcedModels) return
     try {
       if (typeof registration.replace === 'function') registration.replace([PROVIDER_ID])

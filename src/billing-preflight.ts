@@ -6,6 +6,20 @@ import { coverageDueIds, reuseCoverage } from './model-coverage.ts'
 const BASE = 'https://amr-api.open-design.ai/api/v1'
 const object = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 
+/** Report only fixed field categories, never response values or credentials. */
+export function preflightIssue(value:unknown,grant:Pick<BrowserGrant,'workspaceId'|'memberId'>,id:string):string {
+  if (!object(value)) return 'schema-body'
+  if (value.schemaVersion!==1) return 'schema-version'
+  if (value.workspaceId!==grant.workspaceId||value.workspaceMemberId!==grant.memberId) return 'schema-identity'
+  if (value.modelId!==id) return 'schema-model'
+  if (typeof value.generatedAt!=='string'||!Number.isFinite(Date.parse(value.generatedAt))) return 'schema-time'
+  if (typeof value.modelCovered!=='boolean') return 'schema-model-covered'
+  if (!object(value.codingPlan)) return 'schema-coding-plan'
+  if (value.codingPlan.workspaceId!==grant.workspaceId||typeof value.codingPlan.eligible!=='boolean') return 'schema-plan'
+  if (!['coding_plan','wallet','gateway'].includes(String(value.funding))) return 'schema-funding'
+  return 'schema-consistency'
+}
+
 export function parsePreflight(value: unknown, grant: Pick<BrowserGrant,'workspaceId'|'memberId'>, id: string): { coverage: ModelCoverage; tier?: string } | undefined {
   if (!object(value) || value.schemaVersion !== 1 || value.workspaceId !== grant.workspaceId ||
     value.workspaceMemberId !== grant.memberId || value.modelId !== id ||
@@ -81,7 +95,7 @@ export async function readModelCoverage(
           (value.workspaceMemberId !== undefined && value.workspaceMemberId !== grant.memberId) ||
           (object(value.codingPlan) && value.codingPlan.workspaceId !== undefined && value.codingPlan.workspaceId !== grant.workspaceId))) { fatal = true; break }
         const row = parsePreflight(value,grant,id)
-        if (!row) { failures[id]='incompatible-response'; clear(id); continue }
+        if (!row) { failures[id]=preflightIssue(value,grant,id); clear(id); continue }
         models[id] = row.coverage
         verifiedAt[id] = checkedAt
         confirmed.add(id)

@@ -146,3 +146,12 @@
 .modelSide { flex-shrink:0; max-width:48%; }
 .modelSide > button { flex-shrink:0; }
 @media(max-width:720px) { .modelSide { max-width:100%; } }
+
+.filterSummary { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; min-width:0; line-height:1.5; }
+.filterSummary > button { flex:none; }
+.editorFoot { min-width:0; row-gap:8px; line-height:1.5; }
+.editorFoot > button { flex:none; }
+.cap { display:block; line-height:1.5; overflow-wrap:anywhere; }
+.protocolSelect { width:100%; min-width:0; box-sizing:border-box; padding:7px 8px; background:var(--ods-surface,transparent); color:var(--ods-text); border:1px solid var(--ods-border); border-radius:6px; font:inherit; }
+.protocolSelect option { color:CanvasText; background:Canvas; }
+.protocolTag { display:block; font-size:11px; color:var(--ods-text-2); }

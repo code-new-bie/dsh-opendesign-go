@@ -1191,3 +1191,14 @@ describe('strict subscription enforcement', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })
+
+it('uses one selected per-model protocol for metadata and the wire request',async()=>{
+  const adapter=new OpenDesignAdapter({config:()=>({...CONFIG,protocol:'responses',modelParams:{[MODEL]:{protocol:'chat'}}}),resolveApiKey:async()=>'sk-test'})
+  const resolved=await adapter.resolveModel('dsh-opendesign-go',MODEL)
+  expect(resolved.reasoning?.efforts.map(e=>e.name)).toEqual(['none','low','high','max'])
+  const fetchMock=stubFetch(sse([JSON.stringify({choices:[{index:0,delta:{content:'ok'},finish_reason:'stop'}]}),'[DONE]']))
+  await collect(adapter.stream(request({reasoningEffort:ReasoningEffortId('max')})))
+  expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(fetchMock.mock.calls[0]?.[0]).toBe('https://gateway.test/v1/chat/completions')
+  expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1].body)).reasoning_effort).toBe('max')
+})

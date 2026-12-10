@@ -211,7 +211,7 @@ describe('settings section', () => {
     // Both sources absent is the "did not answer" state; calling that "已是最新"
     // would be a silent lie, and the user would stop looking for updates.
     const html = render(withSnapshot({}))
-    expect(html).toContain('暂无可确认的正式发布版本')
+    expect(html).toContain('尚未检查')
     expect(html).not.toContain('已是最新')
     expect(html).toContain('GitHub 更新')
     expect(html).toContain('GitHub 未知')
@@ -279,4 +279,12 @@ it('does not paint an old console-session error as the browser account quota',()
   const html=render({...BASE,apiKeyEnv:'OPENDESIGN_BROWSER_LOGIN',usageJson:JSON.stringify({asOf:new Date().toISOString(),tier:'',eligible:false,windows:[],error:'console session expired or invalid'})})
   expect(html).not.toContain('额度接口拒绝凭据')
   expect(html).toContain('尚未读取额度')
+})
+
+it('does not invent a five-hour quota when the actual plan only returns a weekly window',()=>{
+  const html=render({...BASE,usageJson:JSON.stringify({asOf:new Date().toISOString(),tier:'plus',eligible:true,windows:[{status:'ok',durationSeconds:604800,usedCredits:'100',limitCredits:'1000',remainingCredits:'900',percentUsed:10,resetsAt:'2027-01-01T00:00:00Z'}]})})
+  expect(html).toContain('7 天额度')
+  expect(html).not.toContain('5 小时额度')
+  expect(html).not.toContain('照此速率')
+  expect(html).toContain('复制诊断')
 })

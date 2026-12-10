@@ -101,6 +101,7 @@ function entriesOf(body: unknown): GatewayModelEntry[] | undefined {
       maxTokens: record.max_output_tokens ?? meta.max_output_tokens ?? meta.output_budget,
       inputModalities: record.input_modalities ?? architecture.input_modalities ?? meta.input_modalities,
       reasoningEfforts: record.reasoning_efforts ?? meta.reasoning_efforts,
+      preferredProtocol: record.preferred_protocol ?? meta.preferred_protocol,
     })
     entries.push({ id, ...(outputModalities === undefined ? {} : { outputModalities }), ...(metadata === undefined ? {} : { metadata }) })
   }

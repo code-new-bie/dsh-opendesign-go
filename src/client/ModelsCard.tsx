@@ -18,6 +18,9 @@ import type { ReactElement } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { catalogForConfig, catalogRowsOf, parseCatalog } from '../catalog.ts'
 import type { OpenDesignConfig } from '../config-contract.ts'
+import { PROTOCOL_IDS, PROTOCOL_LABELS } from '../config-contract.ts'
+import type { ModelProtocol } from '../model-params.ts'
+import { isModelProtocol, protocolForModel } from '../model-params.ts'
 import {
   paramsOf,
   MAX_CONTEXT_WINDOW,
@@ -94,6 +97,7 @@ export function ModelsCard({ form, config, editable }: {
   const [editing, setEditing] = useState<string | undefined>(undefined)
   const [draftContext, setDraftContext] = useState('')
   const [draftMax, setDraftMax] = useState('')
+  const [draftProtocol, setDraftProtocol] = useState<ModelProtocol | ''>('')
   const [error, setError] = useState<string | undefined>(undefined)
   const [notice, setNotice] = useState<string | undefined>(undefined)
 
@@ -144,7 +148,8 @@ export function ModelsCard({ form, config, editable }: {
     setNotice(undefined)
     const context = draftContext.trim()
     const max = draftMax.trim()
-    const entry: { contextWindow?: number, maxTokens?: number } = {}
+    const entry: { contextWindow?: number, maxTokens?: number, protocol?: ModelProtocol } = {}
+    if (draftProtocol !== '') entry.protocol = draftProtocol
     if (context.length > 0) {
       const parsed = Number(context)
       if (!Number.isInteger(parsed) || parsed < MIN_CONTEXT_WINDOW || parsed > MAX_CONTEXT_WINDOW) {
@@ -162,7 +167,7 @@ export function ModelsCard({ form, config, editable }: {
       entry.maxTokens = parsed
     }
     const next = { ...overrides }
-    if (entry.contextWindow === undefined && entry.maxTokens === undefined) delete next[model]
+    if (entry.contextWindow === undefined && entry.maxTokens === undefined && entry.protocol === undefined) delete next[model]
     else next[model] = entry
     void form.mutate([{ op: 'set', path: ['modelParamsJson'], value: JSON.stringify(next) }])
       .then((accepted) => {
@@ -171,7 +176,7 @@ export function ModelsCard({ form, config, editable }: {
           return
         }
         setEditing(undefined)
-        setNotice(entry.contextWindow === undefined && entry.maxTokens === undefined
+        setNotice(entry.contextWindow === undefined && entry.maxTokens === undefined && entry.protocol === undefined
           ? `已恢复 ${model} 的默认参数`
           : `已保存 ${model} 的参数`)
       })
@@ -190,8 +195,8 @@ export function ModelsCard({ form, config, editable }: {
       <div className={styles.editorFoot}>
         {([{id:'all',label:'全部'}, {id:'coding',label:'套餐内'}, {id:'other',label:'其他文本'}, {id:'image',label:'图像'}] as const).map(item => <Button key={item.id} variant={filter === item.id ? 'primary' : 'ghost'} onClick={() => setFilter(item.id)}>{item.label}</Button>)}
       </div>
-      {strictMode && <div className={styles.editorFoot}><span className={styles.cap}>套餐规则允许 {allowedRows.length} / {rows.length} 个</span><Button onClick={() => setShowBlocked(!showBlocked)}>{showBlocked ? '隐藏未开放模型' : '查看未开放模型'}</Button></div>}
-      <span className={styles.cap}>已启用 {enabledCount} · 允许 {allowedRows.length} · 目录 {rows.length} · 当前显示 {shownRows.length}</span>
+      {strictMode && <div className={styles.filterSummary}><span className={styles.cap}>套餐覆盖 {allowedRows.length} / {rows.length}</span><Button onClick={() => setShowBlocked(!showBlocked)}>{showBlocked ? '隐藏未开放模型' : '查看未开放模型'}</Button></div>}
+      <span className={styles.cap}>已启用 {enabledCount} · 当前显示 {shownRows.length}</span>
       {shownRows.length === 0 && rows.length > 0 && <p className={styles.hint}>当前筛选没有匹配模型。</p>}
       <div className={styles.list}>
         {shownRows.map((model) => {
@@ -233,6 +238,7 @@ export function ModelsCard({ form, config, editable }: {
                     <span className={styles.modelMeta}>
                       窗口 {context === undefined ? '未知' : tokens(context)}
                       {' · '}输出 {max === undefined ? '未知' : tokens(max)}
+                      {override?.protocol !== undefined && <span className={styles.protocolTag}>{PROTOCOL_LABELS[protocolForModel(config?.protocol ?? 'chat',override,model.metadata)]}</span>}
                       {override !== undefined && <span className={styles.edited}>（已改）</span>}
                       {undocumented && <span className={styles.generic}>{model.metadata ? '参考参数' : '参数未收录 · 通用默认值'}</span>}
                     </span>
@@ -249,6 +255,7 @@ export function ModelsCard({ form, config, editable }: {
                         // when a default applied.
                         setDraftContext(String(override?.contextWindow ?? effective.contextWindow))
                         setDraftMax(String(override?.maxTokens ?? effective.maxTokens))
+                        setDraftProtocol(override?.protocol ?? '')
                         setError(undefined)
                         setNotice(undefined)
                         setEditing(model.id)
@@ -273,6 +280,13 @@ export function ModelsCard({ form, config, editable }: {
                     <span className={styles.cap}>总窗口档位</span>
                     {Array.from(new Set([Math.floor(effective.contextWindow / 4), Math.floor(effective.contextWindow / 2), effective.contextWindow])).filter(n => n >= MIN_CONTEXT_WINDOW).map(n => <Button key={n} variant={draftContext === String(n) ? 'primary' : 'ghost'} onClick={() => setDraftContext(String(n))}>{tokens(n)}</Button>)}
                   </div>
+                  <Field label="接口协议">
+                    <select className={styles.protocolSelect} value={draftProtocol} onChange={event=>{const next=event.currentTarget.value;if(next===''||isModelProtocol(next))setDraftProtocol(next)}}>
+                      <option value="">继承全局设置（{PROTOCOL_LABELS[config?.protocol ?? 'chat']}）</option>
+                      <option value="auto">自动匹配（有网关声明时优先）</option>
+                      {PROTOCOL_IDS.map(id=><option key={id} value={id}>{PROTOCOL_LABELS[id]}</option>)}
+                    </select>
+                  </Field>
                   <div className={styles.editorRow}>
                     <Field label="上下文窗口">
                       <Input
@@ -293,7 +307,7 @@ export function ModelsCard({ form, config, editable }: {
                   </div>
                   <div className={styles.editorFoot}>
                     <Button variant="primary" onClick={() => { save(model.id) }}>保存</Button>
-                    <span className={styles.cap}>两项留空恢复插件默认值</span>
+                    <span className={styles.cap}>数值留空恢复默认；协议选择继承全局</span>
                   </div>
                 </div>
               )}

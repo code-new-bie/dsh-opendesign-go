@@ -70,6 +70,11 @@ export function reuseCoverage(previous: CoverageSnapshot | undefined, ids: reado
   const tier = Object.keys(verifiedAt).length && previous?.binding === binding ? previous.tier : undefined
   return {models,verifiedAt,...(tier === undefined ? {} : {tier})}
 }
+/** Schema incompatibility should use the regular interval, not rapid retries. */
+export function schemaOnlyFailures(snapshot:CoverageSnapshot|undefined):boolean {
+  const pending=snapshot?.retryIds??[]
+  return pending.length>0 && pending.every(id=>snapshot?.failures?.[id]?.startsWith('schema-')||snapshot?.failures?.[id]==='incompatible-response')
+}
 export function retryDelay(attempt: number): number {
   return COVERAGE_BACKOFF_MS[attempt] ?? COVERAGE_REFRESH_MS
 }

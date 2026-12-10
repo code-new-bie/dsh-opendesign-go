@@ -309,3 +309,13 @@ describe('fork update isolation', () => {
     expect(forkVersionStateOf(parseForkVersionLine(forkSnapshotOf('999.0.0')))).toBe('outdated')
   })
 })
+
+it('keeps previous same-fork release visible without claiming it has been freshly checked',async()=>{
+  const {parseForkVersionLine,forkVersionStateOf,FORK_REPOSITORY}=await import('../src/update-check.ts')
+  const snapshot=JSON.stringify({repository:FORK_REPOSITORY,current:'0.0.1',github:'0.0.2',checkedAt:'2026-12-10T00:00:00Z'})
+  const line=parseForkVersionLine(snapshot)
+  expect(line.stale).toBe(true)
+  expect(line.github).toBe('0.0.2')
+  expect(line.aheadOf).toEqual([])
+  expect(forkVersionStateOf(line)).toBe('unknown')
+})

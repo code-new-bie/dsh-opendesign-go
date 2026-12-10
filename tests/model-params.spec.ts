@@ -12,6 +12,9 @@ import {
   paramsOf,
   parseEnabledModels,
   parseModelParams,
+  protocolForModel,
+  sanitizeGatewayMetadata,
+  REASONING_EFFORTS,
 } from '../src/model-params.ts'
 
 describe('gateway model defaults', () => {
@@ -262,4 +265,14 @@ describe('official reasoning efforts',()=>{
     expect(paramsOf('unreleased-model',undefined,{reasoningEfforts:['low','high']}).reasoningEfforts).toEqual(['low','high'])
     expect(defaultEffortOf('unreleased-model')).toBeUndefined()
   })
+})
+
+it('preserves raw official effort names and independent model protocols',()=>{
+  expect(REASONING_EFFORTS.every(e=>e.name===e.id)).toBe(true)
+  const p=parseModelParams(JSON.stringify({a:{protocol:'anthropic'},b:{protocol:'auto'},c:{protocol:'unsupported'},d:{maxTokens:128000}}))
+  expect(protocolForModel('chat',p.a)).toBe('anthropic')
+  expect(protocolForModel('responses',p.b,sanitizeGatewayMetadata({preferredProtocol:'chat'}))).toBe('chat')
+  expect(protocolForModel('responses',p.b)).toBe('responses')
+  expect(protocolForModel('chat',p.c)).toBe('chat')
+  expect(p.d).toEqual({maxTokens:128000})
 })

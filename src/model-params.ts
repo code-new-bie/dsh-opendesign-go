@@ -8,6 +8,19 @@
  * @module dsh-opendesign-go/model-params
  */
 import type { ModelModality } from '@deepseek-ai/dsh-llm'
+import type { ProtocolId } from './config-contract.ts'
+
+export type ModelProtocol = ProtocolId | 'auto'
+
+export function isModelProtocol(value:unknown): value is ModelProtocol {
+  return value==='auto'||value==='chat'||value==='responses'||value==='anthropic'
+}
+
+export function protocolForModel(fallback:ProtocolId, override:ModelParamOverride|undefined, metadata?:GatewayModelMetadata):ProtocolId {
+  const protocol=override?.protocol
+  if (protocol==='auto') return metadata?.preferredProtocol ?? fallback
+  return protocol && isModelProtocol(protocol) ? protocol : fallback
+}
 
 /** A reasoning effort id the gateway accepts for at least one model. */
 export type ReasoningEffortName =
@@ -38,12 +51,14 @@ export interface ModelParams {
  * value into all of them.
  */
 export interface ModelParamOverride {
+  readonly protocol?: ModelProtocol
   readonly contextWindow?: number
   readonly maxTokens?: number
 }
 
 /** Optional, bounded model metadata advertised by the gateway. */
 export interface GatewayModelMetadata {
+  readonly preferredProtocol?: ProtocolId
   /** Console-facing gateway input budget, not a measured hard context limit. */
   readonly contextBudget?: number
   readonly cost?: string
@@ -75,7 +90,9 @@ export function sanitizeGatewayMetadata(raw: unknown): GatewayModelMetadata | un
     ? (['text', 'image'] as const).filter(v => (r.inputModalities as unknown[]).includes(v)) : []
   const efforts = Array.isArray(r.reasoningEfforts)
     ? EFFORT_IDS.filter(v => (r.reasoningEfforts as unknown[]).includes(v)) : []
+  const preferredProtocol = r.preferredProtocol
   const metadata: GatewayModelMetadata = {
+    ...(isModelProtocol(preferredProtocol)&&preferredProtocol!=='auto'?{preferredProtocol}:{}),
     ...(contextBudget === undefined ? {} : { contextBudget }),
     ...(cost === undefined ? {} : { cost }),
     ...(capability === undefined ? {} : { capability }),
@@ -207,10 +224,11 @@ export function parseModelParams(raw: string | undefined): Record<string, ModelP
     if (value === null || typeof value !== 'object') continue
     const row = value as Record<string, unknown>
     const entry: ModelParamOverride = {
+      ...(isModelProtocol(row.protocol)?{protocol:row.protocol}:{}),
       ...(typeof row.contextWindow === 'number' ? { contextWindow: row.contextWindow } : {}),
       ...(typeof row.maxTokens === 'number' ? { maxTokens: row.maxTokens } : {}),
     }
-    if (entry.contextWindow !== undefined || entry.maxTokens !== undefined) out[model] = entry
+    if (entry.contextWindow !== undefined || entry.maxTokens !== undefined || entry.protocol !== undefined) out[model] = entry
   }
   return out
 }
@@ -269,14 +287,14 @@ function clamp(value: number | undefined, fallback: number, min: number, max: nu
 
 /** Shared labels only; capabilities come from each exact model, never this union. */
 export const REASONING_EFFORTS = [
-  { id: 'none', name: '关闭' },
-  { id: 'minimal', name: '最低' },
-  { id: 'low', name: '低' },
-  { id: 'medium', name: '中' },
-  { id: 'high', name: '高' },
-  { id: 'xhigh', name: '极高' },
-  { id: 'ultra', name: 'Ultra' },
-  { id: 'max', name: '最高' },
+  { id: 'none', name: 'none' },
+  { id: 'minimal', name: 'minimal' },
+  { id: 'low', name: 'low' },
+  { id: 'medium', name: 'medium' },
+  { id: 'high', name: 'high' },
+  { id: 'xhigh', name: 'xhigh' },
+  { id: 'ultra', name: 'ultra' },
+  { id: 'max', name: 'max' },
 ] as const
 
 /** Reasoning effort used when a caller omits one. */
