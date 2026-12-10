@@ -2,7 +2,15 @@
 
 本 Fork 保留包名 `dsh-opendesign-go`、provider ID 和 profile entry ID，以兼容原有设置与凭据引用。独立安装使用本仓库主分支，正式版本发布来自 [code-new-bie/dsh-opendesign-go/releases](https://github.com/code-new-bie/dsh-opendesign-go/releases)。
 
-## 首次安装（推荐）
+## DSH 原生插件市场（推荐，安装与更新统一）
+
+索引地址：`https://raw.githubusercontent.com/code-new-bie/dsh-opendesign-go/market/market.json`。
+
+在 DSH「插件 → 发现 → 添加索引源」粘贴该 JSON 地址，搜索 OpenDesign Go。若没有发现页，先启用 DSH 自带的自定义插件索引组合包。首次安装由市场自动传入固定 Git 提交；以后刷新市场并点击「更新」，由 DSH 原生管理器替换及恢复。无需复制长哈希，也不需要每次卸载。
+
+已通过简短 Git 地址安装的用户，先查看发现页是否出现「更新」。只有 DSH 将现有来源标记为 `update: git`（固定提交且同一仓库）时才能原地升级。如果宿主保存的是浮动 Git 地址、TGZ 或 npm 来源，市场不能强制转换：备份后仅需迁移一次至市场安装方式，之后由原生更新管理。不要删除凭据文件。
+
+## 直接安装（备用）
 
 1. 在 DSH 插件管理器输入 `github:code-new-bie/dsh-opendesign-go` 即可从包含对应预编译产物的默认分支在线安装。如需精确版本和原生升级（DSH 0.2.2-rc.1 及以上），改用正式 Release 说明内的固定提交 Git spec。
 2. 在 DSH 插件管理页添加插件并启用。宿主会进行包身份、版本兼容性及供应链检查。不关闭这些检查。
@@ -37,6 +45,6 @@ if ($actual -ine $expected) { throw "SHA-256 mismatch" }
 
 合并至 main 前必须将 CI 构建的对应 `lib/` 同步进提交；Linux PR/main CI 在重新编译前校验已提交产物，拒绝源码与产物不一致的版本。功能分支仍可独立构建候选包。
 
-合并并通过 CI 后，在 Actions → Subscription discovery candidate → Run workflow 中选择 main 并勾选 draft_release。Linux 与 Windows 双平台重新验证后，工作流校验 TGZ、用同一构建产物生成独立轻量 Git 标签（不改 main，不覆盖标签），并生成包含 TGZ、SHA256SUMS 和固定 Git spec 的未公开 Release 草稿。核对产物、版本和桌面验收后，在 Releases 手动发布。草稿、预发布、没有完整安装产物的 Release 不参与更新检查。
+main 的 Subscription discovery candidate 双平台 CI 成功后，Publish verified Git upgrades 工作流核对准确的构建产物、校验值、预编译文件及固定提交，用 DSH 格式校验器检查市场索引，发布独立 Git 标签、Release 与市场版本。已发布的版本不可覆盖；仅修改文档或工作流不产生新版本。真实桌面验收仍独立于 CI。草稿、预发布、没有完整安装产物的 Release 不参与插件内部更新检查。
 
 本流程不向 npm 发布，不会修改用户机器。Git 原生升级依赖 DSH 0.2.2-rc.1+ 的公开接口，真实桌面安装仍需测试。
