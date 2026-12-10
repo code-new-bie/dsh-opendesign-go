@@ -3,7 +3,14 @@
  */
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { Context } from '@deepseek-ai/cordis'
+import { mkdirSync,mkdtempSync,rmSync,realpathSync,writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { boot,initProfile,readProfilePatches } from '@deepseek-ai/dsh-app-boot'
+import ConfigEditor from '@deepseek-ai/dsh-config-editor'
+import Settings from '@deepseek-ai/dsh-settings'
+import Hmr from '@deepseek-ai/dsh-hmr'
+import Timer from '@deepseek-ai/cordis-plugin-timer'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
 import * as LlmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
 import * as plugin from './lib/index.js'
@@ -40,15 +47,43 @@ const server = createServer(async (req,res) => {
 await new Promise(resolve => server.listen(0,'127.0.0.1',resolve))
 const baseURL = 'http://127.0.0.1:'+server.address().port+'/v1'
 process.env.OPENDESIGN_API_KEY = key
-const ctx = new Context()
+const home=realpathSync(mkdtempSync(join(tmpdir(),'opendesign-native-probe-')))
+const dir=join(home,'profiles','test')
+initProfile(dir,['test-bundle'])
+const bundle=join(dir,'node_modules','test-bundle')
+mkdirSync(bundle,{recursive:true})
+writeFileSync(join(home,'package.json'),'{"name":"test-installation"}\n')
+writeFileSync(join(bundle,'package.json'),JSON.stringify({name:'test-bundle',version:'1.0.0',dsh:{bundle:{patch:'cordis.patch.yml'}}}))
+writeFileSync(join(bundle,'cordis.patch.yml'),JSON.stringify([{insert:[
+  {id:'config-editor',name:'cordis:editor'},
+  {id:'settings',name:'cordis:settings'},
+  {id:'llm',name:'cordis:llm'},
+  {id:'llm-pi-ai',name:'cordis:pi-ai',config:{providers:{}}},
+  {id:'opendesign-go',name:'cordis:opendesign',config:{enabled:true,apiKeyEnv:'OPENDESIGN_API_KEY',baseURL,protocol:'chat',sessionRef:'',useVelaCredential:false}},
+]}]))
+writeFileSync(join(dir,'cordis.yml'),'[]\n')
+const profile={name:'test',startedBundles:['test-bundle'],dir,patchPath:join(dir,'cordis.patch.yml'),installAnchor:join(home,'package.json'),cwd:home,home,overlays:[],telemetryDisabledEnv:undefined}
+let ctx
+const waitFor=async(fn,message)=>{
+  const deadline=Date.now()+15000
+  while(Date.now()<deadline){if(await fn())return;await new Promise(r=>setTimeout(r,100))}
+  throw Error(message)
+}
 try {
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(LlmPiAi,{providers:{}})
-  const fiber = ctx.plugin(plugin,{enabled:true,apiKeyEnv:'OPENDESIGN_API_KEY',baseURL,protocol:'chat',sessionRef:'',useVelaCredential:false})
-  await fiber
-  const deadline = Date.now()+8000
-  while (!ctx.llm.listProviders().some(p=>p.id===provider) && Date.now()<deadline) await new Promise(r=>setTimeout(r,50))
-  assert(ctx.llm.listProviders().some(p=>p.id===provider),'native provider was not registered')
+  ctx=await boot('test',join(dir,'cordis.yml'),readProfilePatches('test',profile),ctx=>{
+    ctx.provide('profileContext',profile)
+    ctx.provide('appReady',{onReady:listener=>{listener();return ()=>{}}})
+    Object.assign(ctx.loader.builtins,{editor:ConfigEditor,settings:Settings,llm:LlmRuntime,'pi-ai':LlmPiAi,opendesign:plugin})
+  })
+  await ctx.plugin(Timer)
+  await ctx.plugin(Hmr,{root:[],ignored:[],debounce:0})
+  await ctx.hmr.runExclusive(async()=>{})
+  const descriptor=ns=>ctx.settings.describe().find(r=>r.ns===ns)
+  const route=()=>descriptor('llm-pi-ai')?.value?.providers?.[provider]
+  const mutate=async(ns,ops)=>ctx.settings.mutate(ns,ops,descriptor(ns).revision)
+  await waitFor(()=>ctx.llm.listProviders().some(p=>p.id===provider),'native provider was not registered via settings')
+  assert.equal(route().apiKeyEnv,'OPENDESIGN_API_KEY')
+  assert.equal(route().baseURL,baseURL)
   const models = await ctx.llm.listModels(provider)
   assert.deepEqual(models.map(m=>m.id),[model])
   const metadata=await ctx.llm.resolveModelInfo(provider,model)
@@ -60,11 +95,23 @@ try {
   assert.equal(seen[0].authorization,'Bearer '+key)
   assert.equal(seen[0].body.model,model)
   assert.equal(seen[0].body.stream,true)
-  await fiber.dispose()
-  assert(!ctx.llm.listProviders().some(p=>p.id===provider),'plugin disposal left the native route registered')
-  console.log('native-provider-probe: discovery, native streaming and route disposal passed')
+  // Native edits are not overwritten on ordinary subscription refresh.
+  await mutate('llm-pi-ai',[{op:'set',path:['providers',provider,'models', '0','maxTokens'],value:4096}])
+  await waitFor(()=>route()?.models?.[0]?.maxTokens===4096,'native model tuning was not saved')
+  await mutate('opendesign-go',[{op:'set',path:['refreshNonce'],value:'models:'+Date.now()}])
+  await new Promise(r=>setTimeout(r,5500))
+  assert.equal(route()?.models?.[0]?.maxTokens,4096)
+  // User's native unrelated provider must survive plugin withdrawal.
+  await mutate('llm-pi-ai',[{op:'set',path:['providers','unrelated'],value:{api:'openai-completions',baseURL,apiKeyEnv:'OPENDESIGN_API_KEY',models:[{id:'other'}]}}])
+  await waitFor(()=>ctx.llm.listProviders().some(p=>p.id==='unrelated'),'unrelated vendor not registered')
+  await mutate('opendesign-go',[{op:'set',path:['enabled'],value:false}])
+  await waitFor(()=>!ctx.llm.listProviders().some(p=>p.id===provider),'explicit disable did not remove native route')
+  assert.equal(route(),undefined)
+  assert(ctx.llm.listProviders().some(p=>p.id==='unrelated'))
+  console.log('native-provider-probe: real profile mutation, native streaming, user tuning, disable and isolation passed')
 } finally {
-  await ctx.fiber.dispose()
+  await ctx?.fiber.dispose()
+  rmSync(home,{recursive:true,force:true})
   server.closeAllConnections()
   await new Promise(resolve=>server.close(resolve))
 }

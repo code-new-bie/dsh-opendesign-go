@@ -276,8 +276,8 @@ export function OpenDesignSection({
       />
 
       {refreshError && <p role="alert" className={styles.routeLine}>{refreshError}</p>}
-      <p className={styles.routeLine}>v{PLUGIN_VERSION} · 模型交互及用量统计由 DSH 原生提供；请在 DSH 插件页面更新。</p>
-      <Card title="厂商配置与额度显示" description="同步到 DSH 原生自定义厂商">
+      <p className={styles.routeLine}>v{PLUGIN_VERSION} · 模型交互及用量统计由 DSH 原生提供；请在 DSH 插件页面更新。卸载前请先停用插件并确认原生厂商已移除，浏览器账号请先退出授权。</p>
+      <Card title="厂商配置与额度显示" description="首次配置及同步到 DSH 原生自定义厂商">
         <Row
           label="在输入框下方显示额度"
           hint="在原生状态栏显示实际额度窗口和钱包余额，点击查看详情。"
@@ -291,7 +291,7 @@ export function OpenDesignSection({
         </Row>
         <Row
           label="接口协议"
-          hint="三种协议由同一网关提供。模型实际兼容性与返回格式可能不同。"
+          hint="首次注入时采用此协议；已有厂商的实际协议和通用参数请在 DSH 设置 → 模型中编辑。"
         >
           <div className={styles.protocolPicker}>
             {PROTOCOL_IDS.map((id) => (

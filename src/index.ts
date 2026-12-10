@@ -11,7 +11,9 @@ import { COVERAGE_REFRESH_MS, coverageOf, coverageTime, retryDelay, schemaOnlyFa
 import type { CoverageSnapshot } from './model-coverage.ts'
 import { assertUsableApiKey } from './credential-key.ts'
 import { nativeProfileOf } from './provider-profile.ts'
-import type { NativeProviderRegistry, NativeProviderRegistration } from './provider-profile.ts'
+import type { NativeProviderProfile } from './provider-profile.ts'
+import { syncNativeSettings } from './provider-settings.ts'
+import type { NativeSettings } from './provider-settings.ts'
 import { Config, assertApiKeyEnv, assertBaseURL, readConfig } from './config.ts'
 import type { LiveConfig } from './config.ts'
 import { DISPLAY_NAME, PROVIDER_ID, SETTINGS_NAMESPACE } from './config-contract.ts'
@@ -574,39 +576,74 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     return hit ? assertUsableApiKey(hit,name,ref) : undefined
   }
 
-  let registry: NativeProviderRegistry | undefined
-  let registration: NativeProviderRegistration | undefined
+  let nativeSettings: NativeSettings | undefined
   let routeCheck = 0
-  let announcedModels = ''
   let registeredModelCount = 0
+  let registered = false
   let activeCredential: { scope: string, ref: string, binding?: string } | undefined
-  const withdraw = (): void => {
-    registration?.()
-    registration = undefined
-    registeredModelCount = 0
-    announcedModels = ''
+  let pendingCatalog = true
+  let lastScope = catalogScope(current())
+  let stopped = false
+  let desiredProfile: NativeProviderProfile | undefined
+  let desiredError: string | undefined
+  let desiredFingerprint = ''
+  let writeGeneration = 0
+  let writing = false
+  let lastAttempt = 0
+
+  // Coalesce directory changes; the host owns the actual settings transaction.
+  // A new account or an explicit disable supersedes an in-flight update.
+  const reconcile = (): void => {
+    if (stopped || writing || nativeSettings === undefined) return
+    const settings = nativeSettings
+    const generation = writeGeneration
+    const profile = desiredProfile
+    const valid = (): boolean => !stopped && generation === writeGeneration
+    writing = true
+    lastAttempt = Date.now()
+    void (async () => {
+      await syncNativeSettings(settings,ctx.llm.listConfigurableProviders(),profile,valid)
+      if (!valid()) return
+      registered = profile !== undefined && ctx.llm.listProviders().some(p=>p.id===PROVIDER_ID)
+      registeredModelCount = registered ? (await ctx.llm.listModels(PROVIDER_ID)).length : 0
+      if (valid()) publishDiagnostics(activeCredential!==undefined,current().apiKeyEnv,desiredError??(profile!==undefined&&!registered?'等待 DSH 原生厂商热更新':undefined))
+    })().catch((error:unknown)=>{
+      if (!valid()) return
+      registered=false
+      registeredModelCount=0
+      // Settings conflicts are retried by the existing watcher; never overwrite
+      // a concurrent native settings edit with an unconditional write.
+      publishDiagnostics(activeCredential!==undefined,current().apiKeyEnv,error instanceof Error?error.message:'原生厂商配置同步失败')
+    }).finally(()=>{
+      writing=false
+      if (!stopped&&generation!==writeGeneration) reconcile()
+    })
   }
+  const requestProfile = (profile:NativeProviderProfile|undefined,error?:string):void => {
+    const fingerprint=JSON.stringify([profile,error])
+    if(fingerprint!==desiredFingerprint){
+      desiredFingerprint=fingerprint
+      desiredProfile=profile
+      desiredError=error
+      writeGeneration+=1
+      reconcile()
+    } else if(Date.now()-lastAttempt>=5000) reconcile()
+  }
+  const withdraw = ():void => { requestProfile(undefined) }
   const announceModelChanges = (): void => {
-    const c = configForRoute()
-    const active = activeCredential?.scope === catalogScope(c) ? activeCredential : undefined
+    if(stopped) return
+    const c=configForRoute()
+    const active=activeCredential?.scope===catalogScope(c)?activeCredential:undefined
+    if(!c.enabled){withdraw();return}
     try {
-      const profile = active === undefined ? undefined : nativeProfileOf(c,active.ref,active.binding)
-      if (!c.enabled || profile === undefined || registry === undefined) {
-        withdraw()
-        publishDiagnostics(active !== undefined,c.apiKeyEnv,c.enabled && registry === undefined ? '宿主未提供 piAiProviders；原生注入需要支持该服务的 DSH 版本' : undefined)
-        return
+      const profile=active===undefined?undefined:nativeProfileOf(c,active.ref,active.binding)
+      if(profile===undefined&&pendingCatalog) return
+      if(nativeSettings===undefined){
+        publishDiagnostics(active!==undefined,c.apiKeyEnv,'宿主尚未提供可写的原生模型配置')
       }
-      const fingerprint = JSON.stringify(profile)
-      if (fingerprint !== announcedModels) {
-        if (registration === undefined) registration = registry.register(PROVIDER_ID,profile)
-        else registration.replace(profile)
-        announcedModels = fingerprint
-        registeredModelCount = profile.models.length
-      }
-      publishDiagnostics(true,c.apiKeyEnv)
-    } catch (error: unknown) {
-      withdraw()
-      publishDiagnostics(active !== undefined,c.apiKeyEnv,error instanceof Error ? error.message : '原生厂商注册失败')
+      requestProfile(profile)
+    } catch(error:unknown){
+      requestProfile(undefined,error instanceof Error?error.message:'原生厂商配置生成失败')
     }
   }
 
@@ -637,7 +674,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     if (write === undefined) return
     const snapshot = (): CacheSnapshot => {
       const payload: RouteDiagnostics = {
-        registered: registration !== undefined,
+        registered,
         enabled: current().enabled,
         credentialResolved: configured,
         triedRef,
@@ -661,11 +698,14 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     const config = current()
     const scope = catalogScope(config)
     const ref = config.apiKeyEnv
-    if (activeCredential?.scope !== scope || !config.enabled) {
+    if (lastScope !== scope || !config.enabled) {
+      lastScope=scope
       activeCredential = undefined
+      liveCatalog=undefined
       withdraw()
     }
-    if (!config.enabled) { announceModelChanges(); return }
+    pendingCatalog=liveCatalog===undefined
+    if (!config.enabled) { pendingCatalog=false; announceModelChanges(); return }
     if (browserAccount(config)) {
       if (forceCoverage) browserRetry = 0
       nextBrowserRefreshAt = Number.POSITIVE_INFINITY
@@ -679,6 +719,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
         liveCatalog = undefined
         lastCatalog = undefined
         if (browserAccount(config)) scheduleBrowserRefresh('invalid')
+        pendingCatalog=false
         announceModelChanges()
         return
       }
@@ -704,15 +745,15 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       }
       announceModelChanges()
       await publishCatalog(ref,key,check,forceCoverage)
-      if (isCurrent()) announceModelChanges()
+      if (isCurrent()) {pendingCatalog=false;announceModelChanges()}
     })().catch(() => {
       if (!isCurrent()) return
       activeCredential = undefined
       liveCatalog = undefined
       lastCatalog = undefined
       if (browserAccount(config)) scheduleBrowserRefresh('partial')
-      withdraw()
-      publishDiagnostics(false,ref,'原生凭据或模型同步失败，请检查宿主日志及授权状态')
+      pendingCatalog=false
+      requestProfile(undefined,'原生凭据或模型同步失败，请检查宿主日志及授权状态')
     })
   }
 
@@ -742,7 +783,10 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       clearInterval(timer)
       coverageAbort?.abort()
       routeCheck += 1
-      withdraw()
+      stopped=true
+      writeGeneration+=1
+      // The native profile is persistent, just like a manually added vendor.
+      // Explicit disable/logout removes it; ordinary host shutdown must not.
     }
   })
 
@@ -792,12 +836,13 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     syncRoute()
     if (browserAccount(current())) void refreshIfConfigured({force:true})
   })
-  // Native DSH registry is optional at activation: older hosts retain the
-  // subscription settings but never start a second inference engine.
-  ctx.inject(['piAiProviders' as never], (child) => {
-    registry = child.get('piAiProviders' as never) as NativeProviderRegistry | undefined
-    announceModelChanges()
-    child.effect(() => () => { withdraw(); registry = undefined })
+  // Use the original custom-provider settings path on both RC and Alpha hosts.
+  ctx.inject(['settings'],(child)=>{
+    const settings=child.settings as unknown as NativeSettings
+    if(typeof settings.describe!=='function'||typeof settings.mutate!=='function') return
+    nativeSettings=settings
+    if(!pendingCatalog||!current().enabled) announceModelChanges()
+    child.effect(()=>()=>{if(nativeSettings===settings)nativeSettings=undefined})
   })
   // An environment-backed key can be available before the credentials service
   // mounts. Start immediately; a later injection supersedes this generation.

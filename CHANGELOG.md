@@ -2,7 +2,7 @@
 
 ## 0.1.39 (native-provider candidate)
 
-- Switch active inference route to DSH native piAiProviders; retain provider ID.
+- Use DSH native settings mutation to configure llm-pi-ai on 0.2.2-rc.5 and newer; retain provider ID.
 - Generate native profiles from selected account and verified model directory; bind device runtime credentials to the grant.
 - Stop independent request telemetry, session scan and release polling; delegate upgrades and token statistics to DSH.
 - Candidate only: host and real-account gates pending; no market publication.

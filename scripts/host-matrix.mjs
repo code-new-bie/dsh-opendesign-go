@@ -45,7 +45,7 @@ const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'))
  * that reason. Reaching it needs the peer range to admit a prerelease, which it
  * does: the host itself checks peers with `includePrerelease: true`.
  */
-const HOSTS = (process.env.HOST_MATRIX_VERSIONS ?? '0.2.3-alpha.4')
+const HOSTS = (process.env.HOST_MATRIX_VERSIONS ?? '0.2.2-rc.5,0.2.3-alpha.4')
   .split(',')
   .map((v) => v.trim())
   .filter(Boolean)
@@ -214,7 +214,7 @@ async function checkHost(version) {
 
     const peers = VERSIONED_PEERS.map((name) => `${name}@${version}`)
     // The real provider registry and inference engine are required for the native route probe.
-    peers.push(`@deepseek-ai/dsh-llm-pi-ai@${version}`)
+    peers.push(...['dsh-llm-pi-ai','dsh-app-boot','dsh-config-editor','dsh-hmr'].map(name=>`@deepseek-ai/${name}@${version}`),'@deepseek-ai/cordis-plugin-timer')
     const npm = npmCommand()
     const installed = run(
       npm.command,
@@ -264,7 +264,7 @@ async function checkHost(version) {
     if (steps.every(step => step.ok)) {
       cpSync(join(repoRoot, 'scripts', 'native-provider-probe.mjs'), join(probe, 'native-provider-probe.mjs'))
       const native = run('node', ['native-provider-probe.mjs'], probe)
-      record('native-provider', native.ok, native.ok ? 'real llm-pi-ai discovery, stream, disposal' : native.out.split('\n').slice(-15).join('\n'))
+      record('native-provider', native.ok, native.ok ? 'real SettingsForms mutation, native discovery, stream, tuning and disable' : native.out.split('\n').slice(-15).join('\n'))
     }
     return { version, ok: steps.every((step) => step.ok), steps }
   } finally {

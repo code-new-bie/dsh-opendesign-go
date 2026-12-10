@@ -24,13 +24,6 @@ export interface NativeProviderProfile {
   models: NativeModelProfile[]
   headers?: Record<string, string>
 }
-export interface NativeProviderRegistration {
-  (): void
-  replace(profile: NativeProviderProfile): void
-}
-export interface NativeProviderRegistry {
-  register(provider: string, profile: NativeProviderProfile): NativeProviderRegistration
-}
 const PROTOCOL: Record<ProtocolId, string> = {
   chat: 'openai-completions', responses: 'openai-responses', anthropic: 'anthropic-messages',
 }
@@ -57,7 +50,7 @@ export function nativeProfileOf(config: OpenDesignConfig, ref: string, binding?:
     const input = row.metadata?.inputModalities ?? known?.inputModalities
     const efforts = officialEffortsOf(row.id) ?? row.metadata?.reasoningEfforts
     const reasoningEfforts = efforts === undefined ? undefined : efforts.some(level => level !== 'none')
-      ? Object.fromEntries(efforts.map(level => level === 'none' ? ['off',null] : [level,level]))
+      ? Object.fromEntries(efforts.filter(level=>level!=='ultra').map(level => level === 'none' ? ['off',null] : [level,level]))
       : false as const
     return {
       id: row.id, name: row.name,

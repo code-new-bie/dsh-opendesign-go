@@ -1,12 +1,9 @@
-# v0.1.39 native custom-provider migration (candidate)
-- Baseline: c16f444dff40b1c509af228f46d972735dc24e34 (v0.1.38). No changes to main or market.
-- Source uses DSH native piAiProviders register/replace/dispose; no active OpenDesignAdapter.
-- DSH 0.2.3-alpha.4 has the registry; 0.2.2-rc.5 lacks it. The stable profile-write path has not been verified. Do not claim stable-host support.
-- Device grant uses a separate grant-bound native CredentialRef; controlKey remains in the existing grant store. Logout/rotation removes the old native reference.
-- A single native route supports one explicit wire protocol. Mixed settings stop registration with a diagnostic rather than silently rewriting a user's protocol. Validate real gateway models and native thinking values before deciding on multi-protocol migration.
-- Host native settings editor for dynamically registered providers, actual request headers, credential disposal/rotation, model and reasoning parity, image input and tools must be validated in the real host.
-- Legacy config fields/files remain during migration to preserve existing configuration and tests; the independent stream, ledger, version polling and image generation tool are not mounted by the new entry. Delete unreachable legacy source after real-host verification.
-- No market update or release until compiled artifacts, host tests, real-account parity and in-place upgrade are confirmed.
-
-## Host matrix
-The host probe installs the actual llm-pi-ai package and starts a loopback mock gateway, exercises discovery, native streaming, and disposal. It does not claim live OpenDesign compatibility.
+# v0.1.39 原生自定义厂商迁移
+- 基线 v0.1.38；保留 Provider ID 与授权记录。
+- 最低宿主 0.2.2-rc.5；通过 DSH SettingsForms.mutate 和 revision 更新 llm-pi-ai 的 providers.dsh-opendesign-go。两代宿主使用同一路径，不挂载独立 Adapter。
+- 只管理该厂商路径；拒绝覆盖基础配置中的同名厂商；其他厂商不受影响。账户、网关、工作空间和可用模型成员由订阅同步；同账户原生模型参数与协议编辑保留。
+- 原生厂商持久化，正常关闭宿主不删除。显式停用/退出授权移除厂商；卸载前必须先停用并确认移除，浏览器账号应退出授权。若直接卸载，使用 DSH 原生模型设置删除残留厂商。
+- 浏览器 runtimeKey 通过 DSH grant-bound CredentialRef 存储；controlKey 不进入原生推理。
+- 单厂商单协议：旧逐模型混合协议仍需统一；不静默猜测协议。宿主不能表达的思考等级不注入。
+- 旧配置字段与回归源码暂留，不参与正常推理、账本、会话扫描或更新。
+- 测试使用真实 SettingsForms、profile、llm-pi-ai 和本地模拟网关；不等于真实订阅验证。正式发布需真实账号及桌面升级验收。

@@ -55,7 +55,7 @@ jobs:
       - name: Verify native provider host
         if: runner.os == 'Linux' && github.ref == 'refs/heads/feat/v0.1.39-native-provider'
         env:
-          HOST_MATRIX_VERSIONS: '0.2.3-alpha.4'
+          HOST_MATRIX_VERSIONS: '0.2.2-rc.5,0.2.3-alpha.4'
         run: npm run test:hosts
       - if: runner.os == 'Linux'
         run: |
@@ -185,6 +185,7 @@ jobs:
           git commit --allow-empty -m "dist: v$version from $GITHUB_SHA"
           commit="$(git rev-parse HEAD)"
           ref="refs/heads/dist/candidate-v$version"
+          if [[ "$GITHUB_REF" == "refs/heads/feat/v0.1.39-native-provider" ]]; then ref="refs/heads/dist/candidate-v$version-rc5-${GITHUB_SHA:0:8}"; fi
           existing="$(git ls-remote --heads origin "$ref" | cut -f1)"
           if [[ -n "$existing" ]]; then
             git fetch --no-tags --depth=2 origin "$ref"
