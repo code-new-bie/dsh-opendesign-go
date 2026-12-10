@@ -57,6 +57,8 @@ export interface UsageSnapshot {
     readonly creditsPerUsd?: number;
     /** Set when the quota channel is configured but the last read failed. */
     readonly error?: string;
+    readonly errorKind?: 'auth' | 'permission' | 'network' | 'response' | 'identity';
+    readonly note?: string;
     /**
      * When the last read was *attempted*, ISO timestamp.
      *
