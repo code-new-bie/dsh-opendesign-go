@@ -1,6 +1,6 @@
 # 更新记录
 
-版本号与 GitHub 的 `vX.Y.Z` 标签一一对应。安装方式见 [README](README.md)。
+正式版本与本 Fork 的 GitHub `vX.Y.Z` 标签对应。安装方式见 [README](README.md)。以下 0.1.24 及更早记录来自原项目。
 
 ## 0.1.24
 
