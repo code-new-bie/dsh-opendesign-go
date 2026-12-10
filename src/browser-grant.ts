@@ -49,21 +49,36 @@ export async function browserGrantFor(store: CredentialProvider | undefined, con
   return grantMatches(config, grant) ? grant : undefined
 }
 
+/** Only network, rate-limit and server errors can preserve previously verified coverage. */
+export class WorkspaceVerificationError extends Error {
+  constructor(readonly kind: 'transient' | 'invalid') {
+    super(kind === 'transient' ? '工作空间服务暂时不可用' : '工作空间或授权无效')
+  }
+}
+export function transientHttp(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500
+}
+
 /** Verify the control identity with the actual official workspace endpoint. */
 export async function verifyDeviceWorkspace(tokens: DeviceTokens, signal: AbortSignal, fetcher: typeof fetch = fetch): Promise<BrowserGrant> {
-  if (!isSecret(tokens.controlKey) || !isSecret(tokens.runtimeKey)) throw new Error('授权凭据无效')
-  const response = await fetcher(CURRENT_WORKSPACE_URL, {
-    headers: { authorization: `Bearer ${tokens.controlKey}`, accept: 'application/json' },
-    redirect: 'error', credentials: 'omit',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
-  })
-  if (!response.ok || response.redirected || (response.url && response.url !== CURRENT_WORKSPACE_URL)) throw new Error('工作空间核验失败')
-  const value: unknown = await response.json()
-  if (!record(value)) throw new Error('工作空间核验失败')
+  if (!isSecret(tokens.controlKey) || !isSecret(tokens.runtimeKey)) throw new WorkspaceVerificationError('invalid')
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(15_000)])
+  let response: Response
+  try {
+    response = await fetcher(CURRENT_WORKSPACE_URL, {
+      headers: { authorization: `Bearer ${tokens.controlKey}`, accept: 'application/json' },
+      redirect: 'error', credentials: 'omit', signal: deadline,
+    })
+  } catch { throw new WorkspaceVerificationError('transient') }
+  if (response.redirected || (response.url && response.url !== CURRENT_WORKSPACE_URL)) throw new WorkspaceVerificationError('invalid')
+  if (!response.ok) throw new WorkspaceVerificationError(transientHttp(response.status) ? 'transient' : 'invalid')
+  let value: unknown
+  try { value = await response.json() } catch { throw new WorkspaceVerificationError(deadline.aborted ? 'transient' : 'invalid') }
+  if (!record(value)) throw new WorkspaceVerificationError('invalid')
   const workspace = value.activeWorkspaceId ?? value.workspaceId
   if (typeof workspace !== 'string' || !ID.test(workspace) || typeof value.workspaceMemberId !== 'string' ||
     !ID.test(value.workspaceMemberId) || (value.workspaceId !== undefined && value.workspaceId !== workspace) ||
-    (value.memberStatus !== undefined && value.memberStatus !== 'active')) throw new Error('工作空间核验失败')
+    (value.memberStatus !== undefined && value.memberStatus !== 'active')) throw new WorkspaceVerificationError('invalid')
   return { controlKey: tokens.controlKey, runtimeKey: tokens.runtimeKey, workspaceId: workspace, memberId: value.workspaceMemberId, binding: randomUUID() }
 }
 
