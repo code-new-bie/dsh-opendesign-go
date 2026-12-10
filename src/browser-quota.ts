@@ -52,6 +52,7 @@ export async function readBrowserQuota(grant: BrowserGrant | undefined, fetcher:
   try {
     const current = await get(BASE+'/workspaces/current',grant,signal,fetcher)
     if (!obj(current) || (current.activeWorkspaceId??current.workspaceId)!==grant.workspaceId ||
+      (current.workspaceId!==undefined&&current.workspaceId!==grant.workspaceId)||
       current.workspaceMemberId!==grant.memberId || (current.memberStatus!==undefined && current.memberStatus!=='active')) throw new QuotaReadError('identity')
     const personal = current.workspaceType==='personal'
     const [flight,billing] = await Promise.allSettled([
@@ -84,7 +85,7 @@ export async function readBrowserQuota(grant: BrowserGrant | undefined, fetcher:
     const aggregateError = !plan ? flight.status==='rejected' && flight.reason instanceof QuotaReadError
       ? flight.reason : new QuotaReadError('response','套餐额度') : undefined
     const windows = plan ? windowsOf(plan) : []
-    const summary = personal && billing.status==='fulfilled' && obj(billing.value) ? billing.value : undefined
+    const summary = personal && billing.status==='fulfilled' && obj(billing.value) && !mismatch(billing.value) ? billing.value : undefined
     const rate = Number(decimal(summary?.creditsPerUsd) ?? decimal(plan?.creditsPerUsd))
     const balances = obj(summary?.balances) ? summary.balances : undefined
     const total = decimal(balances?.totalAvailableCredits,true)
