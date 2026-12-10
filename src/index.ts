@@ -21,7 +21,7 @@ import { BROWSER_LOGIN_REF, browserAccount, workspaceFor } from './browser-accou
 import { BROWSER_GRANT_KEY, browserGrantFor, transientHttp } from './browser-grant.ts'
 import { BrowserLoginService } from './browser-login-service.ts'
 import { readModelCoverage } from './billing-preflight.ts'
-import { COVERAGE_REFRESH_MS, coverageFresh, coverageOf, coverageTime, retryDelay } from './model-coverage.ts'
+import { COVERAGE_REFRESH_MS, coverageFresh, coverageOf, coverageTime, retryDelay, reuseCoverage } from './model-coverage.ts'
 import type { CoverageSnapshot } from './model-coverage.ts'
 import { LlmError, assertUsableApiKey } from '@deepseek-ai/dsh-llm'
 import type { AdapterRegistrationHandle } from '@deepseek-ai/dsh-llm'
@@ -454,7 +454,13 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     // verified gateway directory, with its original per-model expiration.
     if (grant !== undefined && transientDirectory && cached !== undefined && cached.coverage !== undefined) {
       const after = await browserGrantFor(browserStore,current())
-      if (check !== routeCheck || scope !== catalogScope(current()) || after?.binding !== grant.binding || !current().enabled) return
+      if (check !== routeCheck || scope !== catalogScope(current()) || !current().enabled) return
+      if (after?.binding !== grant.binding) {
+        liveCatalog = undefined
+        scheduleBrowserRefresh('invalid')
+        announceModelChanges()
+        return
+      }
       const payload = {...cached,error:'网关目录查询超时或暂时不可用，保留同身份缓存；权益按原核验时间失效'}
       const json = JSON.stringify(payload)
       liveCatalog = {scope,json}
@@ -483,11 +489,25 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     let coverage: CoverageSnapshot | undefined
     if (grant !== undefined) {
       if (entries !== undefined) {
+        // The newly read directory is authoritative immediately; removed models
+        // must not remain callable while the slower preflight batch is running.
+        if (cached?.coverage !== undefined) {
+          const trimmed = reuseCoverage(cached.coverage,split.ids,grant.binding)
+          liveCatalog = {scope,json:JSON.stringify({asOf,scope,accountRef:ref,source:'gateway',...split,
+            coverage:{...cached.coverage,...trimmed,models:trimmed.models,verifiedAt:trimmed.verifiedAt}})}
+          announceModelChanges()
+        }
         const controller = new AbortController()
         coverageAbort = controller
         coverage = await readModelCoverage(grant,split.ids,controller.signal,undefined,{previous:cached?.coverage,force:forceCoverage})
         const after = await browserGrantFor(browserStore,current())
-        if (controller.signal.aborted || after?.binding !== grant.binding || check !== routeCheck || scope !== catalogScope(current()) || !current().enabled) return
+        if (controller.signal.aborted || check !== routeCheck || scope !== catalogScope(current()) || !current().enabled) return
+        if (after?.binding !== grant.binding) {
+          liveCatalog = undefined
+          scheduleBrowserRefresh('invalid')
+          announceModelChanges()
+          return
+        }
         scheduleBrowserRefresh(coverage.status ?? 'complete',coverage)
       } else {
         // Explicit directory rejection or incompatible response invalidates the
