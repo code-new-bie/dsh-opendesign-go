@@ -757,8 +757,8 @@ describe('OpenDesignAdapter.resolveModel', () => {
     // every compaction decision late by the output reservation, which is how a
     // conversation at 60% of the window was refused as too long.
     const resolved = await adapterWith().resolveModel('dsh-opendesign-go', MODEL)
-    expect(resolved.context?.contextWindow).toBe(1_000_000)
-    expect(resolved.defaultMaxTokens).toBe(384_000)
+    expect(resolved.context?.contextWindow).toBe(1_048_576)
+    expect(resolved.defaultMaxTokens).toBe(393_216)
     expect(resolved.reasoning?.efforts.map(e=>e.id)).toEqual(['none','low','high','max'])
     expect(resolved.reasoning?.defaultEffort).toBe('high')
   })
