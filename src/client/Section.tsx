@@ -26,7 +26,7 @@ import { coverageOf } from '../model-coverage.ts'
 import { QuotaCard } from './QuotaCard.tsx'
 import { BillingCard } from './BillingCard.tsx'
 import { parseBaseline, parsePlanOverrides, planOf } from '../plans.ts'
-import { parseForkVersionLine, forkVersionStateOf, FORK_RELEASES_URL, fetchForkRelease, forkSnapshotOf } from '../update-check.ts'
+import { parseForkVersionLine, forkVersionStateOf, FORK_RELEASES_URL } from '../update-check.ts'
 import { relativeTime } from './usage-format.ts'
 import { explainRouteProblem, modelCountOf } from './route-explanation.ts'
 import { UsageCard } from './UsageCard.tsx'
@@ -92,7 +92,9 @@ export function OpenDesignSection({
   // The host publishes each quota reading into the config document, which this
   // page already receives; parsing it here needs no second transport and keeps
   // one source of truth.
-  const usage = useMemo(() => parseUsage(value?.usageJson), [value?.usageJson])
+  const rawUsage = useMemo(() => parseUsage(value?.usageJson), [value?.usageJson])
+  const currentBinding = catalogForConfig(value)?.coverage?.binding
+  const usage = isBrowser && rawUsage && (!rawUsage.deviceBinding || (currentBinding && currentBinding !== rawUsage.deviceBinding)) ? undefined : rawUsage
   // Local accounting: produced by this plugin's own adapter, so it needs no
   // console session and is the primary usage surface.
   const report = useMemo(() => parseReport(value?.reportJson), [value?.reportJson])
@@ -112,14 +114,20 @@ export function OpenDesignSection({
   // Version snapshot written by the startup check. An empty field means the
   // check has not run or its write was refused, and that reads as "unknown" —
   // never as "up to date". Telling those apart is the point of this line.
-  const [manualVersionJson, setManualVersionJson] = useState<string | undefined>(undefined)
-  const [checkingVersion, setCheckingVersion] = useState(false)
+  const [versionRequestedAt, setVersionRequestedAt] = useState<number | undefined>(undefined)
+  const [versionError, setVersionError] = useState('')
   const [upgrading, setUpgrading] = useState(false)
   const [confirmVersion, setConfirmVersion] = useState<string | undefined>(undefined)
   const [updateOutcome, setUpdateOutcome] = useState<UpdateOutcome | undefined>(undefined)
-  const versionLine = useMemo(() => parseForkVersionLine(manualVersionJson ?? value?.updateJson), [manualVersionJson, value?.updateJson])
+  const versionLine = useMemo(() => parseForkVersionLine(value?.updateJson), [value?.updateJson])
   const versionState = forkVersionStateOf(versionLine)
   const checkedAt = versionLine.checkedAt === undefined ? undefined : Date.parse(versionLine.checkedAt)
+  const checkingVersion = versionRequestedAt !== undefined && (checkedAt === undefined || checkedAt < versionRequestedAt)
+  useEffect(() => {
+    if (!checkingVersion) return
+    const timer = setTimeout(() => { setVersionRequestedAt(undefined); setVersionError('暂未收到宿主版本检查结果，请重试或使用插件市场。') },45_000)
+    return () => clearTimeout(timer)
+  }, [checkingVersion])
   const checkedAgo = relativeTime(versionLine.checkedAt)
   // The check runs on every start, so a snapshot older than a day means the
   // write has not landed since: the numbers describe an earlier start, and the
@@ -150,7 +158,7 @@ export function OpenDesignSection({
     const at = Date.now()
     setRefreshingSince(at)
     setRefreshError('')
-    void form.mutate([{ op: 'set', path: ['refreshNonce'], value: String(at) }])
+    void form.mutate([{ op: 'set', path: ['refreshNonce'], value: 'quota:' + at }])
       .then(accepted => { if (accepted === false) { setRefreshingSince(undefined); setRefreshError('宿主拒绝了刷新请求') } })
       .catch((error: unknown) => {
         setRefreshingSince(undefined)
@@ -374,9 +382,10 @@ export function OpenDesignSection({
             : versionState === 'current' ? '已是最新' : '暂无可确认的正式发布版本'}
         </span>
         <a className={styles.link} href={FORK_RELEASES_URL} target="_blank" rel="noreferrer noopener">查看版本发布</a>
-        <Button disabled={checkingVersion || upgrading} onClick={() => {
-          setCheckingVersion(true); setConfirmVersion(undefined); setUpdateOutcome(undefined)
-          void fetchForkRelease().then(version => setManualVersionJson(forkSnapshotOf(version))).finally(() => setCheckingVersion(false))
+        <Button disabled={!editable || checkingVersion || upgrading} onClick={() => {
+          const now=Date.now()
+          setVersionRequestedAt(now); setVersionError(''); setConfirmVersion(undefined); setUpdateOutcome(undefined)
+          void form.mutate([{op:'set',path:['refreshNonce'],value:'version:'+now}]).then(ok => {if(ok===false){setVersionRequestedAt(undefined);setVersionError('宿主拒绝检查请求')}}).catch(()=>{setVersionRequestedAt(undefined);setVersionError('检查请求失败，请重试')})
         }}>{checkingVersion ? '检查中…' : '检查更新'}</Button>
         {versionState === 'outdated' && versionLine.github !== undefined && <Button variant="primary" disabled={checkingVersion || upgrading} onClick={() => setConfirmVersion(versionLine.github)}>升级到 v{versionLine.github}</Button>}
         {confirmVersion !== undefined && <div className={styles.versionFoot}>
@@ -389,10 +398,11 @@ export function OpenDesignSection({
           <Button disabled={upgrading} onClick={() => setConfirmVersion(undefined)}>取消</Button>
         </div>}
         {upgrading && <span role="status" className={styles.versionFoot}>宿主正在执行升级，请勿重复操作。</span>}
+        {versionError && <span role="alert" className={styles.versionFoot}>{versionError}</span>}
         {updateOutcome && <span role="status" className={styles.versionFoot}>{updateOutcome.message}</span>}
         {versionLine.stale && versionLine.writtenBy !== undefined && (
           <span className={styles.versionFoot}>
-            快照由 {versionLine.writtenBy} 写入，远端数字暂不可用
+            正在等待当前版本的宿主检查结果
           </span>
         )}
         {checkedAgo !== undefined && (
@@ -400,7 +410,7 @@ export function OpenDesignSection({
             上次检查：{checkedAgo}
           </span>
         )}
-        <span className={styles.versionFoot}>更新通道：{updateState()}</span>
+        <span className={styles.versionFoot}>推荐在 DSH 插件 → 发现 中执行原生更新。<a href="https://github.com/code-new-bie/dsh-opendesign-go/blob/market/market.json" target="_blank" rel="noreferrer">插件索引</a></span>
       </div>
 
       <Card title="推理与显示" description="全局默认设置">
