@@ -35,7 +35,7 @@ import { catalogRowsOf, parseCatalog } from './catalog.ts'
 import { permitsModel } from './entitlement.ts'
 import { GATEWAY_CODES } from './gateway-error.ts'
 import { extensionOf, generateImages } from './image-generation.ts'
-import { deviceWorkspaceHeader } from './browser-account.ts'
+import { BROWSER_LOGIN_REF, deviceWorkspaceHeader } from './browser-account.ts'
 import type { AttachmentsSeam } from './image-bytes.ts'
 import type { OpenDesignConfig } from './config-contract.ts'
 
@@ -64,7 +64,7 @@ export interface ImageToolDependencies {
   /** Current plugin configuration; read per call so settings changes apply. */
   readonly config: () => OpenDesignConfig
   /** Resolve one account's API key by credential reference. */
-  readonly resolveApiKey: (ref: string, config?: OpenDesignConfig) => Promise<string | undefined>
+  readonly resolveApiKey: (ref: string, config?: OpenDesignConfig, model?: string) => Promise<string | undefined>
   /** Current attachment store, or undefined when none is mounted. */
   readonly attachments: () => AttachmentsSeam | undefined
   /** Fetch implementation, injected so the call can be exercised without a gateway. */
@@ -158,7 +158,9 @@ export async function generateForTool(
   if (baseURL === '') throw new LlmError('OpenDesign: baseURL is not configured', GATEWAY_CODES.invalidRequest)
 
   const ref = config.apiKeyEnv
-  const apiKey = await deps.resolveApiKey(ref, config)
+  const apiKey = ref === BROWSER_LOGIN_REF
+    ? await deps.resolveApiKey(ref, config, model)
+    : await deps.resolveApiKey(ref, config)
   if (apiKey === undefined) {
     throw new LlmError(
       `OpenDesign: no API key resolved for ${ref}; set it in the Models settings or the launching environment`,
