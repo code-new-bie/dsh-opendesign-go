@@ -29,7 +29,7 @@ export function BrowserLoginCard({ form, config, editable, active, call }: {
   const official = officialBrowserGateway(config?.baseURL ?? DEFAULT_BASE_URL)
   const selected = config?.apiKeyEnv === BROWSER_LOGIN_REF
   useEffect(() => {
-    if (!active || call === undefined || busy) return
+    if ((!active && !requestedLogin.current) || call === undefined || busy) return
     let disposed = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const read = async () => {
@@ -49,6 +49,7 @@ export function BrowserLoginCard({ form, config, editable, active, call }: {
     if (call === undefined || busy) return
     setBusy(true); setAction(action); setNotice(''); setError(''); setStatusError('')
     if (action === 'startLogin') { requestedLogin.current = true; autoJob.current = null }
+    else requestedLogin.current = false
     try { setStatus(await call(action)); setConfirmLogout(false) }
     catch (failure) { if (action === 'startLogin') requestedLogin.current = false; setError(failure instanceof Error ? failure.message : '授权操作未完成，请重新尝试。') }
     finally { setBusy(false); setAction(undefined) }
@@ -57,7 +58,7 @@ export function BrowserLoginCard({ form, config, editable, active, call }: {
     if (config === undefined || !status?.configured || !status.workspaceId || !official || busy) return
     const previous = config.apiKeyEnv || DEFAULT_API_KEY_ENV
     const accounts = [...(config.accounts ?? [])].filter(row => row.apiKeyEnv !== BROWSER_LOGIN_REF)
-    if (previous !== BROWSER_LOGIN_REF && previous !== DEFAULT_API_KEY_ENV && !accounts.some(row => row.apiKeyEnv === previous)) {
+    if (previous !== BROWSER_LOGIN_REF && !accounts.some(row => row.apiKeyEnv === previous)) {
       accounts.push({ id: `legacy:${previous}`, name: '', apiKeyEnv: previous, ...(config.workspaceId ? { workspaceId: config.workspaceId } : {}) })
     }
     // Store the verified workspace on its own account row, not the global manual fallback.
