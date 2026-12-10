@@ -16,7 +16,8 @@
     ],
     "services": [
       "openDesignGoUsage",
-      "openDesignGoUsageLedger"
+      "openDesignGoUsageLedger",
+      "openDesignGoLogin"
     ],
     "tools": [],
     "commands": [],

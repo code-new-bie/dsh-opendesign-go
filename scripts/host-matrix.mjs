@@ -2,7 +2,7 @@
  * Check the built artifact against more than one DSH host version.
  *
  * The package declares its host range as `engines.dsh` and every peer range
- * as `>=0.2.0-rc.1`, but a range in `package.json` is a promise, not evidence.
+ * with a minimum DSH version of `0.2.1-rc.2`, but a range in `package.json` is a promise, not evidence.
  * This script turns it into evidence: for each host version it installs that
  * version's peer set into a throwaway directory and then asks three questions
  * in increasing strength.
@@ -34,7 +34,7 @@ const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'))
 /**
  * Host versions this package claims to support.
  *
- * The endpoints matter more than the middle: `0.2.0-rc.1` is the lowest
+ * The endpoints matter more than the middle: `0.2.1-rc.2` is the lowest
  * version `engines.dsh` allows, and the newest published version is what a
  * fresh install receives. Release candidates of one line add install cost
  * without testing a distinct API surface — no removal happens between them.
@@ -45,7 +45,7 @@ const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'))
  * that reason. Reaching it needs the peer range to admit a prerelease, which it
  * does: the host itself checks peers with `includePrerelease: true`.
  */
-const HOSTS = (process.env.HOST_MATRIX_VERSIONS ?? '0.2.0-rc.1,0.2.0-rc.2,0.2.1-rc.2,0.2.2-alpha.2')
+const HOSTS = (process.env.HOST_MATRIX_VERSIONS ?? '0.2.1-rc.2,0.2.2-alpha.2,0.2.2-rc.5')
   .split(',')
   .map((v) => v.trim())
   .filter(Boolean)

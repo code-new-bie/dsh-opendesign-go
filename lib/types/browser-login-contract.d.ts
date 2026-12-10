@@ -4,8 +4,8 @@ export declare const browserStatusSchema: z.ZodObject<{
     jobId: z.ZodNullable<z.ZodString>;
     state: z.ZodEnum<{
         error: "error";
-        cancelled: "cancelled";
         success: "success";
+        cancelled: "cancelled";
         idle: "idle";
         launching: "launching";
         waiting: "waiting";
