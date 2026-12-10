@@ -113,15 +113,14 @@ function withSnapshot(snapshot: Record<string, unknown>): OpenDesignConfig {
 }
 
 describe('settings section', () => {
-  it('renders every card with an empty configuration', () => {
+  it('renders all applicable cards with an empty configuration', () => {
     const html = render(BASE)
     for (const heading of [
       '启用 OpenDesign Go',
       '在输入框旁显示额度',
       '账号',
-      '网关模型目录',
+      '模型管理',
       '订阅额度',
-      '套餐对账',
       '本地用量',
       '额度来源',
       '路由状态',
@@ -133,8 +132,8 @@ describe('settings section', () => {
   it('names the models from the current account directory', () => {
     const html = render({ ...BASE, catalogJson: JSON.stringify({ source: 'gateway', ids: ['deepseek-v4.1-flash'], scope: catalogScope(BASE) }) })
     expect(html).toContain('deepseek-v4.1-flash')
-    expect(html).toContain('上下文')
-    expect(html).toContain('改参数')
+    expect(html).toContain('窗口')
+    expect(html).toContain('参数')
   })
 
   it('explains an unavailable config by naming a version mismatch, not just "not exposed"', () => {
@@ -158,7 +157,8 @@ describe('settings section', () => {
   it('shows the unread quota state instead of an empty bar', () => {
     const html = render(BASE)
     expect(html).toContain('尚未读取')
-    expect(html).toContain('尚未读取额度，无法对账')
+    expect(html).not.toContain('套餐对账')
+    expect(html).toContain('刷新额度')
   })
 
   it('survives a configuration the form has not loaded yet', () => {
@@ -190,7 +190,7 @@ describe('settings section', () => {
     const html = render(withSnapshot({ npm: OLDER, github: CURRENT, checkedAt: new Date().toISOString() }))
     expect(html).toContain(`本机 ${CURRENT}`)
     expect(html).toContain(`GitHub v${CURRENT}`)
-    expect(html).toContain('npm 已禁用')
+    expect(html).toContain('GitHub 更新')
     expect(html).toContain('已是最新')
     expect(html).not.toContain('一键更新')
     expect(html).not.toContain('从 GitHub 装')
@@ -199,7 +199,7 @@ describe('settings section', () => {
   it('offers only a link to a verified fork release, never an upstream update', () => {
     const githubOnly = render(withSnapshot({ npm: CURRENT, github: NEWER }))
     expect(githubOnly).toContain('有新版本')
-    expect(githubOnly).toContain('查看 Fork 发布')
+    expect(githubOnly).toContain('查看版本发布')
     expect(githubOnly).not.toContain('一键更新')
     const npmOnly = render(withSnapshot({ npm: NEWER, github: CURRENT }))
     expect(npmOnly).toContain('已是最新')
@@ -211,8 +211,9 @@ describe('settings section', () => {
     // Both sources absent is the "did not answer" state; calling that "已是最新"
     // would be a silent lie, and the user would stop looking for updates.
     const html = render(withSnapshot({}))
-    expect(html).toContain('无法检查更新')
-    expect(html).toContain('npm 已禁用')
+    expect(html).toContain('暂无可确认的正式发布版本')
+    expect(html).not.toContain('已是最新')
+    expect(html).toContain('GitHub 更新')
     expect(html).toContain('GitHub 未知')
   })
 
@@ -232,7 +233,7 @@ describe('settings section', () => {
         asOf: '2026-10-20T15:40:17.194Z',
       }),
     } as unknown as OpenDesignConfig)
-    expect(stale).toContain('目录模型 2 个')
+    expect(stale).toContain('网关目录 2 个')
     expect(stale).toContain('宿主缓存的是 12 个')
 
     // With no report at all there is nothing stale to mention.
@@ -255,4 +256,21 @@ it('does not present a previous account or switch state as the current route', (
   const html = render({ ...BASE, enabled: true, apiKeyEnv: 'OPENDESIGN_ACCOUNT_2', diagnosticsJson: JSON.stringify({ registered: false, enabled: false, credentialResolved: true, triedRef: 'OPENDESIGN_ACCOUNT_1', modelCount: 0 }) })
   expect(html).toContain('旧路由诊断与当前开关或账号不一致')
   expect(html).not.toContain('开关是关的')
+})
+
+it('retains quota retry and hides empty accounting when a reading fails', () => {
+  const html = render({...BASE,usageJson:JSON.stringify({asOf:new Date().toISOString(),tier:'',eligible:false,windows:[],error:'额度查询超时或服务暂不可用',errorKind:'network'})})
+  expect(html).toContain('额度查询超时或服务暂不可用')
+  expect(html).toContain('刷新额度')
+  expect(html).not.toContain('套餐对账')
+})
+it('uses device quota source without presenting the desktop credential switch for browser accounts', () => {
+  const html = render({...BASE,apiKeyEnv:'OPENDESIGN_BROWSER_LOGIN'})
+  expect(html).toContain('设备授权')
+  expect(html).not.toContain('使用本机 OpenDesign 的登录凭证')
+})
+it('offers accounting as a disclosure only after obtaining quota windows', () => {
+  const html = render({...BASE,usageJson:JSON.stringify({asOf:new Date().toISOString(),tier:'plus',eligible:true,windows:[{status:'ok',durationSeconds:604800,usedCredits:'100',limitCredits:'1000',remainingCredits:'900',percentUsed:10,resetsAt:'2027-01-01T00:00:00Z'}]})})
+  expect(html).toContain('套餐对账（高级）')
+  expect(html).toMatch(/<details[^>]*><summary>套餐对账（高级）/)
 })
