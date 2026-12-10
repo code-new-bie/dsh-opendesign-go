@@ -101,7 +101,7 @@
 
 用 JSON 字符串而不是嵌套对象，是宿主的表单投影限制：设置页只能遍历经过 `volatile()` 后仍然存活的 `object` / `dict` 节点，嵌套的对象字典会被静默丢掉，等于整个页面不显示。所以这类数据一律走序列化字符串。
 
-`modelParamsJson` 的格式：
+`modelParamsJson` 的格式（v0.1.36 直接向 DSH 声明总上下文与最大输出，不再预扣固定比例）：
 
 ```json
 {
@@ -152,7 +152,7 @@
 
 | 字段 | 内容 |
 | --- | --- |
-| `usageJson` | 最近一次额度读取的序列化快照，`UsageSnapshot` |
+| `usageJson` | 最近一次额度读取的序列化快照，`UsageSnapshot`，含非秘密账号范围和设备授权绑定 |
 | `reportJson` | 最近 30 天的本地用量报告，`UsageReport` |
 | `diagnosticsJson` | 路由诊断，包含是否注册、是否启用、凭据是否解析、声明模型数 |
 | `catalogJson` | 当前账号范围内的网关目录、模型权益及逐模型验证时间 |
