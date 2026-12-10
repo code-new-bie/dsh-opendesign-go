@@ -11,6 +11,7 @@ export interface CoverageSnapshot {
   readonly retryIds?: readonly string[]
   readonly status?: CoverageStatus
   readonly error?: string
+  readonly failures?: Readonly<Record<string,string>>
 }
 export const COVERAGE_REFRESH_MS = 30 * 60_000
 export const COVERAGE_MAX_AGE_MS = 24 * 60 * 60_000
@@ -36,7 +37,8 @@ export function parseCoverage(value: unknown, ids: readonly string[]): CoverageS
   const tier = typeof v.tier === 'string' && ['go','plus','pro','max'].includes(v.tier) ? v.tier : undefined
   const status = v.status === 'complete' || v.status === 'partial' || v.status === 'invalid' ? v.status : undefined
   const retryIds = Array.isArray(v.retryIds) ? ids.filter(id => (v.retryIds as unknown[]).includes(id)) : undefined
-  return { checkedAt: v.checkedAt, binding: v.binding, models, verifiedAt, ...(tier === undefined ? {} : { tier }), ...(status === undefined ? {} : {status}), ...(retryIds === undefined ? {} : {retryIds}), ...(typeof v.error === 'string' ? {error:v.error.slice(0,300)} : {}) }
+  const failures = record(v.failures) ? Object.fromEntries(ids.flatMap(id => { const reason = (v.failures as Record<string,unknown>)[id]; return typeof reason === 'string' && /^[a-z0-9-]{1,40}$/u.test(reason) ? [[id,reason]] : [] })) : undefined
+  return { checkedAt: v.checkedAt, binding: v.binding, models, verifiedAt, ...(tier === undefined ? {} : { tier }), ...(status === undefined ? {} : {status}), ...(retryIds === undefined ? {} : {retryIds}), ...(typeof v.error === 'string' ? {error:v.error.slice(0,300)} : {}), ...(failures === undefined ? {} : {failures}) }
 }
 export function coverageTime(value: CoverageSnapshot | undefined, id: string): string | undefined {
   if (!value || value.status === 'invalid' || !Object.hasOwn(value.models,id) || value.models[id] === 'unknown') return undefined
@@ -50,7 +52,10 @@ export function coverageOf(value: CoverageSnapshot | undefined, id: string, now 
 }
 export function coverageDueIds(value: CoverageSnapshot | undefined, ids: readonly string[], binding: string, force = false, now = Date.now()): string[] {
   const same = value?.binding === binding && value.status !== 'invalid'
-  return ids.filter(id => force || !same || value?.retryIds?.includes(id) || !ageValid(coverageTime(value,id),COVERAGE_REFRESH_MS,now))
+  const due = ids.filter(id => force || !same || value?.retryIds?.includes(id) || !ageValid(coverageTime(value,id),COVERAGE_REFRESH_MS,now))
+  // Clear the backlog before revisiting already-known models. Without this,
+  // a deadline can repeatedly starve models near the end of the directory.
+  return !same || force ? due : [...due.filter(id => coverageOf(value,id,now)==='unknown'), ...due.filter(id => coverageOf(value,id,now)!=='unknown')]
 }
 /** Failed attempts never extend the last successful per-model verification time. */
 export function reuseCoverage(previous: CoverageSnapshot | undefined, ids: readonly string[], binding: string, now = Date.now()): {models: Record<string,ModelCoverage>; verifiedAt: Record<string,string>; tier?: string} {

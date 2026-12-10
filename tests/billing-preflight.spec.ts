@@ -128,3 +128,15 @@ describe('incremental durable entitlement cache',()=>{
     expect([0,1,2,3,4].map(retryDelay)).toEqual([30000,120000,300000,1800000,1800000])
   })
 })
+
+it('prioritizes unknown due models and preserves sanitized failure categories',async()=>{
+  const now=Date.now(),old=new Date(now-COVERAGE_REFRESH_MS-1000).toISOString()
+  const previous={checkedAt:old,binding:grant.binding,models:{a:'included' as const,b:'unknown' as const},verifiedAt:{a:old}}
+  expect(coverageDueIds(previous,['a','b'],grant.binding)).toEqual(['b','a'])
+  const fetcher=async(url:string)=>url.endsWith('/workspaces/current')?scopeReply():new Response(null,{status:429})
+  const result=await readModelCoverage(grant,['a','b'],new AbortController().signal,fetcher as typeof fetch,{previous})
+  expect(result.failures).toEqual({a:'http-429',b:'http-429'})
+  expect(parseCoverage(result,['a','b'])?.failures).toEqual(result.failures)
+  expect(coverageOf(result,'a')).toBe('included')
+  expect(coverageOf(result,'b')).toBe('unknown')
+})

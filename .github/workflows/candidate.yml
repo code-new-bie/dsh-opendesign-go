@@ -48,7 +48,7 @@ jobs:
       - run: npm run compile
       - run: npm run test:ci
       - name: Verify reported DSH host version
-        if: runner.os == 'Linux' && (github.ref == 'refs/heads/fix/browser-login-rpc' || github.ref == 'refs/heads/fix/settings-unified')
+        if: runner.os == 'Linux' && (github.ref == 'refs/heads/fix/browser-login-rpc' || github.ref == 'refs/heads/fix/settings-unified' || github.ref == 'refs/heads/fix/live-quota-and-status')
         env:
           HOST_MATRIX_VERSIONS: '0.2.2-rc.5'
         run: npm run test:hosts

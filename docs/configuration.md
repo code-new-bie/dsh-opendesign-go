@@ -9,7 +9,7 @@
 | 字段 | 界面位置 |
 | --- | --- |
 | `enabled` | 「启用 OpenDesign Go」开关 |
-| `protocol` | 同一张卡片里的「接口协议」两个按钮 |
+| `protocol` | 同一张卡片里的「高级 → 接口协议」三个选项 |
 | `composerUsage` | 同一张卡片里的「在输入框旁显示额度」开关 |
 | `useVelaCredential` | 「额度来源」开关 |
 | `accounts` | 「账号」卡片：添加、移除、设为当前、更换 Key |
@@ -26,14 +26,15 @@
 | 字段 | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
 | `enabled` | boolean | `true` | 关闭时撤销 provider 路由，模型从会话选择器消失。插件本身不卸载，设置页仍然可达 |
-| `protocol` | `'chat'` \| `'responses'` | `'chat'` | 请求走哪条接口。`chat` 用 `POST {baseURL}/chat/completions`，`responses` 用 `POST {baseURL}/responses` |
+| `protocol` | `'chat'` \| `'responses'` \| `'anthropic'` | `'chat'` | 请求走哪条接口。`chat` 用 `POST {baseURL}/chat/completions`，`responses` 用 `POST {baseURL}/responses` |
 | `baseURL` | string | `https://amr-link.open-design.ai/v1` | 推理网关基址 |
 | `requestTimeoutMs` | number | `1800000` | 单次请求总超时，覆盖建连到流式结束 |
 | `streamIdleTimeoutMs` | number | `300000` | 流式读取空闲超时的声明值。当前实现只按 `requestTimeoutMs` 判定超时，此字段暂未参与判定 |
 
-`protocol` 的两条路径消费同一份额度、同一批模型，差别在返回的内容：
+`protocol` 为全局协议选择，具体模型兼容性由网关决定（不是逐模型自动匹配）：
 
 - `chat`（默认）的思考增量是模型自己的完整思维链（`reasoning_content`）。插件把它渲染成思考块，所以这是唯一不损失信息的选项。
+- `anthropic` 使用 `/messages`，对应 Anthropic Messages 格式。
 - `responses` 的思考增量是对思维过程的**改写摘要**（`response.reasoning_summary_text.delta`），文本同样完整，但思考块里看到的不再是原始推理。
 
 切到 `responses` 时请求体跟着换形状：工具声明变成扁平的 `{type:'function', name, description, parameters}`，图片 part 变成 `{type:'input_image', image_url: <字符串>}`，首个 system 消息提升为 `instructions`，输出上限字段是 `max_output_tokens` 而不是 `max_tokens`，思考强度用 `reasoning: { effort }` 而不是 `reasoning_effort`。响应侧没有 `choices[0].finish_reason`：正常结束是 `response.completed`，被截断是 `response.incomplete` + `incomplete_details.reason`，两者都映射成宿主的停止原因。
@@ -77,7 +78,7 @@
 
 - 最多 20 个账号。
 - **列表第一项就是当前账号**。选择账号不是写另一个字段，而是把该项移到首位，因此选中状态不可能与列表顺序不一致。
-- 每个账号是一份**独立的 OpenDesign 订阅**。同一工作空间内的多把 Key 共享同一份额度，所以多账号的意义是「多买几份 Go」，而不是把一份订阅拆成多把钥匙。
+- 账号按工作空间使用套餐，多个 Key 不代表多份订阅。`OPENDESIGN_BROWSER_LOGIN` 是保留引用名，设备授权存放于宿主凭据服务。浏览器账号禁止自动切换至其他账号。
 - 至少保留一个账号：移除最后一个会被拒绝，因为没有账号就无从解析密钥。
 - 旧配置若只写了 `apiKeyEnv` 而没有 `accounts`，会被当作一个合成的 legacy 账号继续工作，不会让所有请求失败。
 
@@ -89,7 +90,7 @@
 | `sessionRef` | string | `''` | 控制台会话通道的凭据引用名，默认常量是 `OPENDESIGN_SESSION` |
 | `workspaceId` | string | `''` | 控制台通道的工作空间 ID，作为账号未声明时的回退 |
 
-`useVelaCredential` 与 `sessionRef` 是两条互斥的额度来源：前者优先。两条都关着时，插件不读额度，只显示本地用量。详见 [quota.md](quota.md)。
+`useVelaCredential` 与 `sessionRef` 是两条互斥的额度来源：前者优先。两条都关着时，手动账号只显示本地用量。浏览器账号使用独立设备授权通道，不受这两个开关影响。详见 [quota.md](quota.md)。
 
 ### 模型
 
@@ -111,7 +112,7 @@
 
 - 字段都可选，省略即用默认值。
 - 校验范围：`contextWindow` 1,000–10,000,000；`maxTokens` 1–1,000,000。越界或非数字的覆盖会被忽略，回退到默认值（不会变成 0）。
-- 单个模型两项都留空 = 恢复官方默认值。
+- 单个模型两项都留空 = 恢复插件默认值。
 - 整段 JSON 解析失败时按「无覆盖」处理，不会让模型列表不可用。
 
 `enabledModelsJson` 的格式：
@@ -147,25 +148,26 @@
 
 ## 插件写入的字段
 
-以下四个字段由宿主侧写入，设置页只读。它们借配置文档这条已被两端共享的通道传数据，不是用户该手改的配置。
+以下缓存字段由宿主侧写入，设置页只读。它们借配置文档这条已被两端共享的通道传数据，不是用户该手改的配置。
 
 | 字段 | 内容 |
 | --- | --- |
 | `usageJson` | 最近一次额度读取的序列化快照，`UsageSnapshot` |
 | `reportJson` | 最近 30 天的本地用量报告，`UsageReport` |
 | `diagnosticsJson` | 路由诊断，包含是否注册、是否启用、凭据是否解析、声明模型数 |
-| `updateJson` | 版本检查结果，包含当前版本、npm 上的最新版、仓库标签里的新版 |
+| `catalogJson` | 当前账号范围内的网关目录、模型权益及逐模型验证时间 |
+| `updateJson` | 版本检查结果，包含当前版本、独立 GitHub Release 检查结果 |
 
-四者都会在读取时逐字段校验：格式不对就当作「没有数据」，绝不编造数字。
+各缓存都会在读取时逐字段校验：格式不对就当作「没有数据」，绝不编造数字。
 
-写回要抢 profile 的写锁，而宿主自己也在写同一份文档，所以被拒是常态而非异常。`diagnosticsJson` 与 `updateJson` 每个进程只写一次（前者按内容去重，后者是启动时的一次检查），被拒后按 3 秒 / 12 秒 / 30 秒退避重试三次；`usageJson` 与 `reportJson` 由定时器反复重发，丢一次下一轮就补上，不额外重试。
+宿主写回需取得 profile 写锁。额度、目录、诊断和版本快照写入失败按 3 秒 / 12 秒 / 30 秒退避重试。本地用量报告按周期发布。`refreshNonce` 是刷新请求而非凭据：`quota:`、`coverage:`、`models:`、`version:` 分别触发相应操作。版本检查正常每 30 分钟执行，失败后 60 秒重试。
 
 因此 `diagnosticsJson` 可能比当前安装的版本旧。设置页的「声明模型」以页面自带目录为准，对不上时会额外说明缓存里的数字，读数时别把缓存当现状。
 
 ## 首次配置的最小步骤
 
-1. 在设置页「账号」卡片点「添加账号」，填名称和 API Key，确认。
-2. 想读额度的话，勾选「使用本机 OpenDesign 的登录凭证读取额度」（前提是本机装了 OpenDesign 桌面端并已登录）。
-3. 按需在「可用模型」里取消勾选不用的模型，或调整某个模型的参数。
+1. 在「连接与账号」开始浏览器登录，或添加手动 API Key。
+2. 在「概览」确认额度读取结果；手动账号可选桌面额度来源。
+3. 在「模型」查看实际权益、启用需要的模型并按需设置参数。
 
-不需要填 `baseURL`、`apiKeyEnv`、`workspaceId`。前两项有默认值，工作空间 ID 由 `vela` 自动探测。
+浏览器授权仅用于官方网关；详见 [browser-login.md](browser-login.md)。
