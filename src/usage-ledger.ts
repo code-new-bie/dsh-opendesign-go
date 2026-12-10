@@ -36,6 +36,37 @@ export interface CallUsage {
   readonly cacheWriteTokens?: number
 }
 
+/** Timing is local to a dispatched inference attempt, never an estimate. */
+export interface AttemptMetrics {
+  readonly outcome: 'success' | 'failed' | 'cancelled'
+  readonly elapsedMs: number
+  readonly ttftMs?: number
+  readonly decodeMs?: number
+}
+export interface UsagePerformance {
+  readonly successes: number
+  readonly failures: number
+  readonly cancelled: number
+  readonly latencySamples: number
+  readonly elapsedMs: number
+  readonly ttftSamples: number
+  readonly ttftMs: number
+  readonly decodeMs: number
+  readonly decodeTokens: number
+}
+export interface UsageBreakdown {
+  readonly key: string
+  readonly calls: number
+  readonly inputTokens: number
+  readonly outputTokens: number
+  readonly cacheReadTokens: number
+  readonly cacheWriteTokens: number
+  readonly costUsd: number
+}
+export function totalInput(row: Pick<UsageBreakdown,'inputTokens'|'cacheReadTokens'|'cacheWriteTokens'>): number {
+  return row.inputTokens + row.cacheReadTokens + row.cacheWriteTokens
+}
+
 /** One recorded call. */
 export interface LedgerEntry {
   /** Epoch milliseconds when the call finished. */
@@ -50,6 +81,8 @@ export interface LedgerEntry {
   readonly cacheWriteTokens: number
   /** Cost in USD, or null when this model has no known price. */
   readonly costUsd: number | null
+  readonly usageReported?: boolean
+  readonly timing?: AttemptMetrics
 }
 
 /** One model's rollup. */
@@ -87,6 +120,10 @@ export interface UsageReport {
    * page must say so instead of presenting the number as a bill.
    */
   readonly pricedAs: 'base-tier'
+  readonly performance?: UsagePerformance
+  readonly accounts?: readonly UsageBreakdown[]
+  readonly days?: readonly UsageBreakdown[]
+  readonly missingUsageCalls?: number
   /**
    * Calls recovered from session logs that this plugin did not serve.
    *
@@ -141,6 +178,20 @@ export function summarize(entries: readonly LedgerEntry[], since: number, until:
     costUsd: number
     unpricedCalls: number
   }>()
+  const accounts = new Map<string, {key:string,calls:number,inputTokens:number,outputTokens:number,cacheReadTokens:number,cacheWriteTokens:number,costUsd:number}>()
+  const days = new Map<string, {key:string,calls:number,inputTokens:number,outputTokens:number,cacheReadTokens:number,cacheWriteTokens:number,costUsd:number}>()
+  const performance = {successes:0,failures:0,cancelled:0,latencySamples:0,elapsedMs:0,ttftSamples:0,ttftMs:0,decodeMs:0,decodeTokens:0}
+  let missingUsageCalls = 0
+  const add = (map:typeof accounts,key:string,entry:LedgerEntry) => {
+    const row = map.get(key) ?? {key,calls:0,inputTokens:0,outputTokens:0,cacheReadTokens:0,cacheWriteTokens:0,costUsd:0}
+    row.calls++
+    row.inputTokens+=entry.inputTokens
+    row.outputTokens+=entry.outputTokens
+    row.cacheReadTokens+=entry.cacheReadTokens
+    row.cacheWriteTokens+=entry.cacheWriteTokens
+    row.costUsd+=entry.costUsd??0
+    map.set(key,row)
+  }
   let input = 0
   let output = 0
   let cacheRead = 0
@@ -158,7 +209,8 @@ export function summarize(entries: readonly LedgerEntry[], since: number, until:
     row.outputTokens += entry.outputTokens
     row.cacheReadTokens += entry.cacheReadTokens
     row.cacheWriteTokens += entry.cacheWriteTokens
-    if (entry.costUsd === null) {
+    if (entry.usageReported === false) missingUsageCalls++
+    else if (entry.costUsd === null) {
       row.unpricedCalls += 1
       unpriced += 1
     } else {
@@ -170,6 +222,19 @@ export function summarize(entries: readonly LedgerEntry[], since: number, until:
     output += entry.outputTokens
     cacheRead += entry.cacheReadTokens
     cacheWrite += entry.cacheWriteTokens
+    add(accounts,entry.accountRef || 'unknown',entry)
+    add(days,new Date(entry.at).toISOString().slice(0,10),entry)
+    const t=entry.timing
+    if(t){
+      if(t.outcome==='success') performance.successes++
+      else if(t.outcome==='failed') performance.failures++
+      else performance.cancelled++
+      if(t.outcome==='success'){
+        performance.latencySamples++; performance.elapsedMs+=t.elapsedMs
+        if(t.ttftMs!==undefined){performance.ttftSamples++;performance.ttftMs+=t.ttftMs}
+        if(t.decodeMs!==undefined&&t.decodeMs>0&&entry.outputTokens>0){performance.decodeMs+=t.decodeMs;performance.decodeTokens+=entry.outputTokens}
+      }
+    }
   }
 
   const models = [...byModel.entries()]
@@ -189,5 +254,9 @@ export function summarize(entries: readonly LedgerEntry[], since: number, until:
     unpricedCalls: unpriced,
     models,
     pricedAs: 'base-tier',
+    performance,
+    accounts:[...accounts.values()].sort((a,b)=>b.costUsd-a.costUsd),
+    days:[...days.values()].sort((a,b)=>a.key.localeCompare(b.key)),
+    missingUsageCalls,
   }
 }
