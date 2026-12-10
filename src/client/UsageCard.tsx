@@ -70,6 +70,8 @@ export function UsageCard({ report }: { readonly report: UsageReport | undefined
     ['API 等价成本',money(report.costUsd)],
   ] as const
   const rows=group==='models'?report.models.map(row=>({...row,key:row.model})):report[group]??[]
+  const days=report.days??[]
+  const peak=Math.max(1,...days.map(row=>totalInput(row)+row.outputTokens))
   return (
     <Card
       title="本地用量 · 近 30 天"
@@ -94,6 +96,7 @@ export function UsageCard({ report }: { readonly report: UsageReport | undefined
 
       <div className={styles.metrics}>{metrics.map(([label,value])=><div className={styles.metric} key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
       <p className={styles.foot}>输入含未缓存、缓存读取和写入。性能与成功率仅统计本版本记录的实际请求；取消不计入成功率，未返回用量的请求不估算成本。{report.missingUsageCalls?` ${report.missingUsageCalls} 次未报告用量。`:''}</p>
+      {days.length>0 && <div className={styles.trend}><span>每日 Token · UTC</span><div className={styles.trendBars} aria-label="每日 Token 用量">{days.map(day=><div key={day.key} title={`${day.key}：${(totalInput(day)+day.outputTokens).toLocaleString()} Token`} className={styles.trendColumn}><div className={styles.trendBar} style={{height:`${(totalInput(day)+day.outputTokens)/peak*100}%`}}/></div>)}</div><div className={styles.trendLabels}><span>{days[0]?.key}</span><span>{days.at(-1)?.key}</span></div></div>}
       <div className={styles.filters} aria-label="用量分组">{(['models','accounts','days'] as const).map(key=><button type="button" key={key} aria-pressed={group===key} disabled={key!=='models'&&report[key]===undefined} onClick={()=>setGroup(key)}>{key==='models'?'模型':key==='accounts'?'账号':'日期 (UTC)'}</button>)}</div>
       <div className={styles.table}>
         <span className={styles.headCell}>{group==='models'?'模型':group==='accounts'?'账号引用':'日期 (UTC)'}</span>
