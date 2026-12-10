@@ -1,19 +1,3 @@
-/**
- * OpenDesign inference adapter.
- *
- * One streaming call per request. The harness vocabulary is projected by
- * `conversion.ts` (Chat Completions) or `responses.ts` (Responses), the wire
- * call is a single `POST {baseURL}/<surface>` with `stream: true`, and the SSE
- * response is translated back into {@link StreamChunk}s by the module that owns
- * that surface. Provider failures are named by `gateway-error.ts` so the harness
- * keeps owning retry and recovery.
- *
- * Which surface is spoken comes from {@link OpenDesignConfig.protocol} and is
- * read per request, so a user switching it does not need a restart. Chat is the
- * default because it is the only one that returns the model's own reasoning.
- *
- * @module dsh-opendesign-go/adapter
- */
 import { LlmAdapter } from '@deepseek-ai/dsh-llm';
 import type { GenerateOptions, ImageBlock, LlmModelInfo, LlmProviderInfo, LlmResolvedModelInfo, StreamChunk, TokenUsage } from '@deepseek-ai/dsh-llm';
 import type { AttemptMetrics } from './usage-ledger.ts';

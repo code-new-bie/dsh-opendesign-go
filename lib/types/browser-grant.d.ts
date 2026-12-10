@@ -13,6 +13,8 @@ export interface BrowserLoginStatus extends LoginStatus {
     readonly configured: boolean;
 }
 export declare function parseBrowserGrant(value: CredentialRecord | undefined): BrowserGrant | undefined;
+/** Grant-bound native credential reference; never contains the secret itself. */
+export declare function runtimeCredentialRef(grant: Pick<BrowserGrant, 'binding'>): import("@deepseek-ai/dsh-credentials").CredentialRef;
 export declare function readBrowserGrant(store: CredentialProvider | undefined): Promise<BrowserGrant | undefined>;
 /** Never return a grant for a different endpoint or workspace, even after config changes. */
 export declare function grantMatches(config: OpenDesignConfig, grant: BrowserGrant | undefined): grant is BrowserGrant;
