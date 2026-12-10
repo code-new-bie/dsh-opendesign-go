@@ -45,7 +45,7 @@ export async function readModelCoverage(
     ...(error === undefined ? {} : {error}),
   })
   if (signal.aborted) return invalid('权益核验已取消')
-  if (targets.length === 0) return snapshot(cache.tier)
+  if (targets.length === 0) return { ...snapshot(cache.tier), checkedAt: previous?.checkedAt ?? checkedAt }
   const deadline = AbortSignal.any([signal,AbortSignal.timeout(60_000)])
   try {
     const scope = await verifyDeviceWorkspace(grant,deadline,fetcher)
