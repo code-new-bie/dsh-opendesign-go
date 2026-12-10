@@ -11,7 +11,7 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only: pulls the shell's SlotMap merge (the 'settings.section' entry).
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-// Type-only: pulls the conversation's SlotMap merge ('conversation.input.right').
+// Type-only: pulls the conversation's SlotMap merge ('conversation.composer.dock').
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 // Type-only: pulls the slot registry Context merge (ctx.slots).
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -86,10 +86,10 @@ export function apply(ctx: ClientContext): void {
       label: () => DISPLAY_NAME,
       inject: injected,
     }, OpenDesignSection)))
-    // Quota where it is spent: the composer's own tool row, before the submit
-    // action. Same `form`, so the pill reads the reading the page already has
+    // Quota where it is spent: the composer's native dock, below the input
+    // card. Same `form`, so the status reads the reading the page already has
     // and needs no transport of its own. `order` leaves room for other plugins
-    // to sit closer to the submit button.
+    // to keep native session usage and activity controls first.
     //
     // Two conditions gate the pill, and both are correctness, not taste:
     // it only speaks for this provider's quota, so it appears only while this
@@ -110,8 +110,8 @@ export function apply(ctx: ClientContext): void {
       })
       models.effect(() => {
         try {
-          return models.slots.inject('conversation.input.right', () => models.slots.register({
-            name: 'conversation.input.right',
+          return models.slots.inject('conversation.composer.dock', () => models.slots.register({
+            name: 'conversation.composer.dock',
             id: `${PROFILE_ENTRY_ID}-usage`,
             order: 100,
             label: () => DISPLAY_NAME,
