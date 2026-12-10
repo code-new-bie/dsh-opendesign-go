@@ -60,10 +60,15 @@ v0.1.39 使用 DSH 原生自定义模型厂商完成推理，插件仅保留订�
 
 ## 文档
 
+当前正式版本：[v0.1.39](https://github.com/code-new-bie/dsh-opendesign-go/releases/tag/v0.1.39)。
+
 - [安装、原生升级与迁移](docs/install-upgrade.md)
 - [浏览器登录与身份隔离](docs/browser-login.md)
 - [额度与用量](docs/quota.md)
-- [模型与参数](docs/models.md)
+- [模型、原生参数与官方倍率](docs/models.md)
+- [原生厂商架构与迁移](docs/native-provider-migration.md)
+- [开发计划与边界](PLAN.md)
+- [开发与排障](docs/development.md)
 - [配置参考](docs/configuration.md)
 - [更新记录](CHANGELOG.md)
 
@@ -80,7 +85,7 @@ npm run check:dist
 npm run test:hosts
 ```
 
-main 保持源码与 `lib/` 一致；通过完整 CI 后发布固定 Git 版本、TGZ、SHA256SUMS 与市场索引。不要提交凭据、设备密钥或用户会话数据。
+`main` 保存源码与一致的 `lib/`，`market` 保存正式插件市场索引；临时开发和候选分支在合并验收后清理。正式发行以不可变版本标签、TGZ、SHA256SUMS 与市场固定提交为准。不要提交凭据、设备密钥或用户会话数据。
 
 ## 致谢
 

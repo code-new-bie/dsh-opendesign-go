@@ -1,5 +1,7 @@
 # 安装与升级
 
+当前正式版本 [v0.1.39](https://github.com/code-new-bie/dsh-opendesign-go/releases/tag/v0.1.39)，最低 DSH 0.2.2-rc.5。
+
 本 Fork 保留包名 `dsh-opendesign-go`、provider ID 和 profile entry ID，以兼容原有设置与凭据引用。独立安装使用本仓库主分支，正式版本发布来自 [code-new-bie/dsh-opendesign-go/releases](https://github.com/code-new-bie/dsh-opendesign-go/releases)。
 
 ## DSH 原生插件市场（推荐，安装与更新统一）
@@ -43,8 +45,10 @@ if ($actual -ine $expected) { throw "SHA-256 mismatch" }
 
 ## 独立发布流程（维护者）
 
-合并至 main 前必须将 CI 构建的对应 `lib/` 同步进提交；Linux PR/main CI 在重新编译前校验已提交产物，拒绝源码与产物不一致的版本。功能分支仍可独立构建候选包。
+合并至 main 前必须将 CI 构建的对应 `lib/` 同步进提交；Linux PR/main CI 在重新编译前校验已提交产物，拒绝源码与产物不一致的版本。功能分支仍可独立构建候选包；合并并验收后清理临时分支。已发布标签和市场索引不变。
 
 main 的 Subscription discovery candidate 双平台 CI 成功后，Publish verified Git upgrades 工作流核对准确的构建产物、校验值、预编译文件及固定提交，用 DSH 格式校验器检查市场索引，发布独立 Git 标签、Release 与市场版本。已发布的版本不可覆盖；仅修改文档或工作流不产生新版本。真实桌面验收仍独立于 CI。草稿、预发布、没有完整安装产物的 Release 不参与插件内部更新检查。
+
+请不要使用已经被正式版本替代的 dist/candidate-* 分支安装；正式 Release 的固定 Git 提交和市场索引优先。
 
 本流程不向 npm 发布，不会修改用户机器。v0.1.39 最低支持 DSH 0.2.2-rc.5。卸载前先停用插件，确认原生厂商已移除；不再使用浏览器授权时先清除授权。

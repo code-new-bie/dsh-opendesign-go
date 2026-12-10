@@ -1,0 +1,70 @@
+# One-time repository maintenance requested by owner; removed after execution.
+name: Cleanup merged and superseded branches
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/cleanup-merged-branches.yml]
+permissions:
+  contents: write
+jobs:
+  cleanup:
+    if: github.repository == 'code-new-bie/dsh-opendesign-go'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify exact branch tips and remove only approved refs
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main --tags
+          test "$(git rev-parse v0.1.39)" = "b141b424f24a1b11d2e680bc944ef476e9a86f22"
+          cat > "$RUNNER_TEMP/cleanup-refs.txt" <<'REFS'
+          dist/candidate-v0.1.31 1ed1bade1a4172fd3ab7263c6bb2c688cc0e118d merged
+          dist/candidate-v0.1.32 ac31dbf8671de9847cf5fe5044febf0c77b4a396 merged
+          dist/candidate-v0.1.33 b474cf4f8016efce05f31159e0fb72ec1fd6a51c merged
+          dist/candidate-v0.1.34 ad451b64369db6aeb1d3b1d92e43f9a528be8e63 merged
+          dist/candidate-v0.1.35 6b38e93d49728bab33b7a3038d9f3b375be6625b merged
+          dist/candidate-v0.1.36 dce62ad97a856e1bc4b6b01ce4271a9e465a8ee3 merged
+          dist/candidate-v0.1.37 b6464c0a1ff1e71b165f6ce61ac20a5c16cb4063 merged
+          dist/candidate-v0.1.38 dff14ee6d54687e20aec8ad47c3ae62a97b8245e merged
+          dist/candidate-v0.1.39-rc5-0f7f4f28 b141b424f24a1b11d2e680bc944ef476e9a86f22 merged
+          dist/candidate-v0.1.39-rc5-7a3a283a ca8f4354273ad7de378b86b139b7abcb02c1c008 artifact
+          dist/candidate-v0.1.39-rc5-720f3942 36ab9b9cfa297f39237beb143da5acc816140ca0 artifact
+          dist/candidate-v0.1.39 83a379ec905a283b3c9e4b7ced886b26c37fe87e artifact
+          feat/browser-login ac31dbf8671de9847cf5fe5044febf0c77b4a396 merged
+          feat/install-upgrade 5d71ab8352275a97f310f18e27fc7dbdd38748d7 merged
+          feat/v0.1.37-model-protocols b6464c0a1ff1e71b165f6ce61ac20a5c16cb4063 merged
+          feat/v0.1.38-usage-status dff14ee6d54687e20aec8ad47c3ae62a97b8245e merged
+          feat/v0.1.39-native-provider 0f7f4f28cd7772baed4341e01efce5620853a5cf merged
+          fix/browser-login-rpc b474cf4f8016efce05f31159e0fb72ec1fd6a51c merged
+          fix/live-quota-and-status ae1a85f24ba674198c73c5c3b69310b8c2ef314f merged
+          fix/settings-unified ad451b64369db6aeb1d3b1d92e43f9a528be8e63 merged
+          fix/subscription-model-discovery 6334a8fae0af585d210eede12dfe45f2bf7d9793 merged
+          fix/v0.1.36-native-capabilities dce62ad97a856e1bc4b6b01ce4271a9e465a8ee3 merged
+          REFS
+          # Preflight every branch before deleting any; protect against concurrent updates.
+          while read -r branch sha kind; do
+            [[ "$branch" == feat/* || "$branch" == fix/* || "$branch" == dist/candidate-* ]]
+            actual="$(git ls-remote --heads origin "refs/heads/$branch" | cut -f1)"
+            if [[ -z "$actual" ]]; then continue; fi
+            [[ "$actual" == "$sha" ]] || { echo "Changed branch $branch; abort"; exit 1; }
+            git fetch origin "$sha"
+            if [[ "$kind" == artifact ]]; then
+              parent="$(git rev-parse "$sha^")"
+              git merge-base --is-ancestor "$parent" origin/main
+              git diff --quiet "$parent" "$sha" -- . ':!lib/**'
+            else
+              git merge-base --is-ancestor "$sha" origin/main
+            fi
+          done < "$RUNNER_TEMP/cleanup-refs.txt"
+          while read -r branch sha kind; do
+            actual="$(git ls-remote --heads origin "refs/heads/$branch" | cut -f1)"
+            if [[ -z "$actual" ]]; then continue; fi
+            [[ "$actual" == "$sha" ]]
+            git push --force-with-lease="refs/heads/$branch:$sha" origin ":refs/heads/$branch"
+            echo "Removed $branch ($sha)" >> "$GITHUB_STEP_SUMMARY"
+          done < "$RUNNER_TEMP/cleanup-refs.txt"
+          git ls-remote --heads origin
