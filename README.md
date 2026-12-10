@@ -57,7 +57,7 @@ v0.1.39 使用 DSH 原生自定义模型厂商完成推理，插件仅保留订�
 
 ## 文档
 
-当前正式版本（v0.1.40 候选验收期间）：[v0.1.39](https://github.com/code-new-bie/dsh-opendesign-go/releases/tag/v0.1.39)。
+当前主线版本：[v0.1.40](https://github.com/code-new-bie/dsh-opendesign-go/releases/tag/v0.1.40)。
 
 - [安装、原生升级与迁移](docs/install-upgrade.md)
 - [浏览器登录与身份隔离](docs/browser-login.md)

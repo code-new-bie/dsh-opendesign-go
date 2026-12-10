@@ -1,6 +1,6 @@
 # 安装与升级
 
-v0.1.40 候选验收期间，当前正式版本 [v0.1.39](https://github.com/code-new-bie/dsh-opendesign-go/releases/tag/v0.1.39)，最低 DSH 0.2.2-rc.5。
+当前主线版本 [v0.1.40](https://github.com/code-new-bie/dsh-opendesign-go/releases/tag/v0.1.40)，最低 DSH 0.2.2-rc.5。
 
 本 Fork 保留包名 `dsh-opendesign-go`、provider ID 和 profile entry ID，以兼容原有设置与凭据引用。独立安装使用本仓库主分支，正式版本发布来自 [code-new-bie/dsh-opendesign-go/releases](https://github.com/code-new-bie/dsh-opendesign-go/releases)。
 
@@ -52,4 +52,4 @@ main 的 Subscription discovery candidate 双平台 CI 成功后，Publish verif
 
 请不要使用已经被正式版本替代的 dist/candidate-* 分支安装；正式 Release 的固定 Git 提交和市场索引优先。
 
-本流程不向 npm 发布，不会修改用户机器。v0.1.39 最低支持 DSH 0.2.2-rc.5。卸载前先停用插件，确认原生厂商已移除；不再使用浏览器授权时先清除授权。
+本流程不向 npm 发布，不会修改用户机器。v0.1.40 最低支持 DSH 0.2.2-rc.5。卸载前先停用插件，确认原生厂商已移除；不再使用浏览器授权时先清除授权。
