@@ -136,7 +136,7 @@ jobs:
 
   sync-integration-dist:
     needs: candidate
-    if: github.event_name == 'push' && github.repository == 'code-new-bie/dsh-opendesign-go' && (github.ref == 'refs/heads/feat/browser-login' || github.ref == 'refs/heads/fix/browser-login-rpc' || github.ref == 'refs/heads/fix/settings-unified' || github.ref == 'refs/heads/fix/live-quota-and-status')
+    if: github.event_name == 'push' && github.repository == 'code-new-bie/dsh-opendesign-go' && (github.ref == 'refs/heads/feat/browser-login' || github.ref == 'refs/heads/fix/browser-login-rpc' || github.ref == 'refs/heads/fix/settings-unified')
     runs-on: ubuntu-latest
     permissions:
       contents: write
