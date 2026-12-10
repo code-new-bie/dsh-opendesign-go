@@ -89,7 +89,7 @@ DSH 的 `LlmModelContext.contextWindow` 表示请求和响应合计容量，插�
 
 ## 思考等级
 
-v0.1.37 使用原始标识作为显示名称，二元开关为 `enabled` / `disabled`。
+v0.1.38 对离散思考等级仅将 `none` 的显示名称设为 `off`，底层仍使用 `none`，其他等级保留原始名称；二元开关为 `enabled` / `disabled`。
 
 展示的是官方可区分的能力，不是所有能够被网关接受的字符串。默认档位按已查明的官方默认设置；不明时交给提供方。旧版 DeepSeek 的 `minimal`、`medium/xhigh`、`ultra` 分别归并为 `low`、`high`、`max`。历史会话若宿主提示旧档位无效，请重新选择模型与档位。
 

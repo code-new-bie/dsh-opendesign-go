@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { costOf, summarize } from '../src/usage-ledger.ts'
+import { costOf, summarize, totalInput } from '../src/usage-ledger.ts'
 import type { LedgerEntry } from '../src/usage-ledger.ts'
 import { BASE_PRICES, priceOf } from '../src/pricing.ts'
 
@@ -129,4 +129,21 @@ describe('summarize', () => {
     expect(report.models).toEqual([])
     expect(report.costUsd).toBe(0)
   })
+})
+
+it('aggregates disjoint prompt buckets, timing samples, account and UTC day without counting legacy success',()=>{
+  const rows=[
+    entry({accountRef:'a',inputTokens:100,cacheReadTokens:200,cacheWriteTokens:50,outputTokens:40,timing:{outcome:'success',elapsedMs:3000,ttftMs:1000,decodeMs:2000}}),
+    entry({accountRef:'b',inputTokens:0,outputTokens:0,costUsd:null,usageReported:false,timing:{outcome:'failed',elapsedMs:1200}}),
+    entry({accountRef:'a',inputTokens:10,outputTokens:5,costUsd:0.1}),
+    entry({accountRef:'b',inputTokens:0,outputTokens:0,costUsd:null,usageReported:false,timing:{outcome:'cancelled',elapsedMs:500}}),
+  ]
+  const r=summarize(rows,NOW-DAY,NOW)
+  expect(r.calls).toBe(4)
+  expect(totalInput(r)).toBe(360)
+  expect(r.performance).toMatchObject({successes:1,failures:1,cancelled:1,latencySamples:1,ttftSamples:1,ttftMs:1000,decodeMs:2000,decodeTokens:40})
+  expect(r.missingUsageCalls).toBe(2)
+  expect(r.unpricedCalls).toBe(0)
+  expect(r.accounts?.map(a=>[a.key,a.calls])).toEqual([['a',2],['b',2]])
+  expect(r.days?.[0]).toMatchObject({key:'2026-10-19',calls:4})
 })

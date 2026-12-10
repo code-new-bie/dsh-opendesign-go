@@ -71,3 +71,10 @@ describe('LedgerStore', () => {
     expect(LedgerStore.pathIn('/home/x/.dsh')).toMatch(/dsh-opendesign-go[\\/]usage\.jsonl$/)
   })
 })
+
+it('keeps new attempt metrics through a restart',()=>{
+  const {store,path}=freshStore()
+  const row={at:Date.now(),model:'m',accountRef:'r',inputTokens:0,outputTokens:0,cacheReadTokens:0,cacheWriteTokens:0,costUsd:null,usageReported:false,timing:{outcome:'failed' as const,elapsedMs:100}}
+  store.record(row)
+  expect(new LedgerStore(path).all()[0]).toEqual(row)
+})

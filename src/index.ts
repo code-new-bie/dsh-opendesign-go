@@ -37,6 +37,7 @@ import type { GatewayModelMetadata } from './model-params.ts'
 import { accountsOf, assertAccounts } from './accounts.ts'
 import { LedgerStore } from './ledger-store.ts'
 import { costOf, summarize } from './usage-ledger.ts'
+import type { AttemptMetrics } from './usage-ledger.ts'
 import { priceOf } from './pricing.ts'
 import { locateVela } from './vela-locate.ts'
 import { readVelaUsage } from './vela-billing.ts'
@@ -753,17 +754,19 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   })
   const publishReport = (): void => { reportThrottle.request() }
   ctx.effect(() => () => { reportThrottle.dispose() })
-  const recordUsage = (call: { model: string, accountRef: string, usage: TokenUsage }): void => {
+  const recordUsage = (call: { model: string, accountRef: string, usage?: TokenUsage, timing?: AttemptMetrics }): void => {
     const price = priceOf(call.model)
     ledger.record({
       at: Date.now(),
       model: call.model,
       accountRef: call.accountRef,
-      inputTokens: call.usage.inputTokens,
-      outputTokens: call.usage.outputTokens,
-      cacheReadTokens: call.usage.cacheReadTokens ?? 0,
-      cacheWriteTokens: call.usage.cacheWriteTokens ?? 0,
-      costUsd: costOf(price, call.usage),
+      inputTokens: call.usage?.inputTokens ?? 0,
+      outputTokens: call.usage?.outputTokens ?? 0,
+      cacheReadTokens: call.usage?.cacheReadTokens ?? 0,
+      cacheWriteTokens: call.usage?.cacheWriteTokens ?? 0,
+      costUsd: call.usage === undefined ? null : costOf(price, call.usage),
+      ...(call.usage===undefined?{usageReported:false}:{}),
+      ...(call.timing===undefined?{}:{timing:call.timing}),
     })
     publishReport()
   }
@@ -901,7 +904,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       if (config.apiKeyEnv === ref) return
       ctx.logger.info(`llm-opendesign-go: account settled on ${ref}`)
     },
-    onUsage: recordUsage,
+    onAttempt: recordUsage,
   })
 
   /**

@@ -287,7 +287,7 @@ function clamp(value: number | undefined, fallback: number, min: number, max: nu
 
 /** Shared labels only; capabilities come from each exact model, never this union. */
 export const REASONING_EFFORTS = [
-  { id: 'none', name: 'none' },
+  { id: 'none', name: 'off' },
   { id: 'minimal', name: 'minimal' },
   { id: 'low', name: 'low' },
   { id: 'medium', name: 'medium' },

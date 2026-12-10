@@ -149,7 +149,7 @@ export function ComposerUsagePill({ form, directory }: ComposerUsageInjected): R
   const visible = ownedByThisProvider(selection)
     && (value?.enabled ?? true)
     && (value?.composerUsage ?? true)
-    && windows.length > 0
+    && (windows.length > 0 || usage?.wallet !== undefined || usage?.error !== undefined)
 
   const [open, setOpen] = useState(false)
   const [refreshingSince, setRefreshingSince] = useState<number | undefined>(undefined)
@@ -210,7 +210,7 @@ export function ComposerUsagePill({ form, directory }: ComposerUsageInjected): R
   // rather than rendered as `NaN`.
   const balance = usage?.wallet?.balanceUsd
   const walletBalance = balance !== undefined && Number.isFinite(Number(balance))
-    ? Number(balance).toFixed(2)
+    ? Number(balance).toFixed(4)
     : undefined
 
   return (
@@ -224,8 +224,10 @@ export function ComposerUsagePill({ form, directory }: ComposerUsageInjected): R
         title={`${DISPLAY_NAME} 额度`}
         onClick={() => { setOpen((was) => !was) }}
       >
-        <span className={styles.dot} style={{ background: barColor(worst) }} aria-hidden="true" />
-        <span className={styles.text}>{pillLabel(windows)}</span>
+        <span className={styles.tier}>{usage?.tier ? usage.tier.toUpperCase() : DISPLAY_NAME}</span>
+        {windows.length > 0 && <><span className={styles.dot} style={{ background: barColor(worst) }} aria-hidden="true" /><span className={styles.text}>{pillLabel(windows)}</span></>}
+        {walletBalance !== undefined && <span className={styles.text} title="钱包余额">${walletBalance}</span>}
+        {stale && <span className={styles.notice}>{windows.length ? '旧读数' : '额度暂不可用'}</span>}
       </button>
       {open && usage !== undefined && (
         <div className={styles.panel} role="dialog" aria-label={`${DISPLAY_NAME} 额度`}>
@@ -263,7 +265,7 @@ export function ComposerUsagePill({ form, directory }: ComposerUsageInjected): R
           )}
           {stale && <div className={styles.notice}>上次读取失败，显示的是更早的读数</div>}
           <div className={styles.panelFoot}>
-            <span className={styles.panelStamp}>每 5 分钟自动读取</span>
+            <span className={styles.panelStamp}>与设置页共享额度数据</span>
             <Button onClick={refresh} disabled={refreshing}>
               {refreshing ? '读取中…' : '刷新额度'}
             </Button>

@@ -16,6 +16,7 @@
  */
 import { LlmAdapter } from '@deepseek-ai/dsh-llm';
 import type { GenerateOptions, ImageBlock, LlmModelInfo, LlmProviderInfo, LlmResolvedModelInfo, StreamChunk, TokenUsage } from '@deepseek-ai/dsh-llm';
+import type { AttemptMetrics } from './usage-ledger.ts';
 import { type OpenDesignConfig } from './config-contract.ts';
 import type { RequestImagePolicy } from './request-images.ts';
 import type { AttachmentsSeam } from './image-bytes.ts';
@@ -50,6 +51,13 @@ export interface OpenDesignAdapterOptions {
         model: string;
         accountRef: string;
         usage: TokenUsage;
+    }) => void;
+    /** One settled gateway attempt; no inference or billing probe is added. */
+    onAttempt?: (call: {
+        model: string;
+        accountRef: string;
+        usage?: TokenUsage;
+        timing: AttemptMetrics;
     }) => void;
     /**
      * Current attachment store, or undefined when none is mounted.

@@ -8,22 +8,25 @@
 .root {
   position: relative;
   display: inline-flex;
+  min-width:0;
+  max-width:100%;
 }
 
 .pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
-  padding: 0 10px;
+  min-height: 24px;
+  padding: 2px 7px;
   border: 1px solid var(--ods-border);
-  border-radius: 999px;
+  border-radius: 6px;
   background: transparent;
   color: var(--ods-text-2);
   font: inherit;
   font-size: 12px;
   line-height: 1;
-  white-space: nowrap;
+  white-space: normal;
+  flex-wrap: wrap;
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
@@ -71,7 +74,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  width: 320px;
+  width: min(320px, calc(100vw - 32px));
   padding: 12px 14px 10px;
   border: 1px solid var(--ods-border);
   border-radius: var(--ods-radius);
@@ -149,3 +152,5 @@
 .rowBar {
   margin: 6px 0 5px;
 }
+
+.tier { font-size: 11px; font-weight: 600; color:var(--ods-text-2); }

@@ -413,8 +413,8 @@ export function OpenDesignSection({
 
       <Card title="推理与显示" description="全局默认设置">
         <Row
-          label="在输入框旁显示额度"
-          hint="显示当前套餐的剩余额度，点开查看各额度窗口与钱包余额。"
+          label="在输入框下方显示额度"
+          hint="在原生状态栏显示实际额度窗口和钱包余额，点击查看详情。"
         >
           <Switch
             checked={value?.composerUsage ?? true}

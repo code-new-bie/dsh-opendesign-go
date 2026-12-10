@@ -13,7 +13,9 @@
  * @module dsh-opendesign-go/client/UsageCard
  */
 import type { ReactElement } from 'react'
+import { useState } from 'react'
 import type { UsageReport } from '../usage-ledger.ts'
+import { totalInput } from '../usage-ledger.ts'
 import { estimateCodingDebit } from '../subscription-models.ts'
 import { Card, cx } from './ui/primitives.tsx'
 import styles from './UsageCard.module.css'
@@ -44,6 +46,7 @@ function money(usd: number): string {
  * @returns the card.
  */
 export function UsageCard({ report }: { readonly report: UsageReport | undefined }): ReactElement {
+  const [group,setGroup] = useState<'models'|'accounts'|'days'>('models')
   if (report === undefined || (report.calls === 0 && report.recovered === undefined)) {
     return (
       <Card
@@ -53,6 +56,22 @@ export function UsageCard({ report }: { readonly report: UsageReport | undefined
     )
   }
 
+  const input=totalInput(report), p=report.performance
+  const attempts=(p?.successes??0)+(p?.failures??0)
+  const metrics=[
+    ['总 Token',tokens(input+report.outputTokens)],['请求次数',String(report.calls)],
+    ['输入 Token',tokens(input)],['输出 Token',tokens(report.outputTokens)],
+    ['缓存读取',tokens(report.cacheReadTokens)],['缓存写入',tokens(report.cacheWriteTokens)],
+    ['缓存命中率',input>0?(report.cacheReadTokens/input*100).toFixed(1)+'%':'—'],
+    ['平均 TPS',p&&p.decodeMs>0?(p.decodeTokens*1000/p.decodeMs).toFixed(1)+' tok/s':'—'],
+    ['平均 TTFT',p&&p.ttftSamples>0?(p.ttftMs/p.ttftSamples/1000).toFixed(2)+' s':'—'],
+    ['平均请求耗时',p&&p.latencySamples>0?(p.elapsedMs/p.latencySamples/1000).toFixed(2)+' s':'—'],
+    ['成功率',p&&attempts>0?(p.successes/attempts*100).toFixed(1)+'%':'—'],
+    ['API 等价成本',money(report.costUsd)],
+  ] as const
+  const rows=group==='models'?report.models.map(row=>({...row,key:row.model})):report[group]??[]
+  const days=report.days??[]
+  const peak=Math.max(1,...days.map(row=>totalInput(row)+row.outputTokens))
   return (
     <Card
       title="本地用量 · 近 30 天"
@@ -75,21 +94,25 @@ export function UsageCard({ report }: { readonly report: UsageReport | undefined
         </div>
       )}
 
+      <div className={styles.metrics}>{metrics.map(([label,value])=><div className={styles.metric} key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
+      <p className={styles.foot}>输入含未缓存、缓存读取和写入。性能与成功率仅统计本版本记录的实际请求；取消不计入成功率，未返回用量的请求不估算成本。{report.missingUsageCalls?` ${report.missingUsageCalls} 次未报告用量。`:''}</p>
+      {days.length>0 && <div className={styles.trend}><span>每日 Token · UTC</span><div className={styles.trendBars} aria-label="每日 Token 用量">{days.map(day=><div key={day.key} title={`${day.key}：${(totalInput(day)+day.outputTokens).toLocaleString()} Token`} className={styles.trendColumn}><div className={styles.trendBar} style={{height:`${(totalInput(day)+day.outputTokens)/peak*100}%`}}/></div>)}</div><div className={styles.trendLabels}><span>{days[0]?.key}</span><span>{days.at(-1)?.key}</span></div></div>}
+      <div className={styles.filters} aria-label="用量分组">{(['models','accounts','days'] as const).map(key=><button type="button" key={key} aria-pressed={group===key} disabled={key!=='models'&&report[key]===undefined} onClick={()=>setGroup(key)}>{key==='models'?'模型':key==='accounts'?'账号':'日期 (UTC)'}</button>)}</div>
       <div className={styles.table}>
-        <span className={styles.headCell}>模型</span>
+        <span className={styles.headCell}>{group==='models'?'模型':group==='accounts'?'账号引用':'日期 (UTC)'}</span>
         <span className={cx(styles.headCell, styles.num)}>输入 / 输出</span>
         <span className={cx(styles.headCell, styles.num)}>请求</span>
         <span className={cx(styles.headCell, styles.num)}>估算</span>
 
-        {report.models.map((row) => (
-          <span key={row.model} style={{ display: 'contents' }}>
-            <span className={cx(styles.cell, styles.model)} title={row.model}>{row.model}</span>
+        {rows.map((row) => (
+          <span key={row.key} style={{ display: 'contents' }}>
+            <span className={cx(styles.cell, styles.model)} title={row.key}>{row.key}</span>
             <span className={cx(styles.cell, styles.num)}>
-              {tokens(row.inputTokens)} / {tokens(row.outputTokens)}
+              {tokens(totalInput(row))} / {tokens(row.outputTokens)}
             </span>
             <span className={cx(styles.cell, styles.num)}>{row.calls}</span>
             <span className={cx(styles.cell, styles.num)}>
-              {row.unpricedCalls === row.calls ? '未定价' : money(row.costUsd)}
+              {'unpricedCalls' in row && row.unpricedCalls === row.calls ? '未定价' : money(row.costUsd)}
             </span>
           </span>
         ))}

@@ -33,6 +33,34 @@ export interface CallUsage {
     readonly cacheReadTokens?: number;
     readonly cacheWriteTokens?: number;
 }
+/** Timing is local to a dispatched inference attempt, never an estimate. */
+export interface AttemptMetrics {
+    readonly outcome: 'success' | 'failed' | 'cancelled';
+    readonly elapsedMs: number;
+    readonly ttftMs?: number;
+    readonly decodeMs?: number;
+}
+export interface UsagePerformance {
+    readonly successes: number;
+    readonly failures: number;
+    readonly cancelled: number;
+    readonly latencySamples: number;
+    readonly elapsedMs: number;
+    readonly ttftSamples: number;
+    readonly ttftMs: number;
+    readonly decodeMs: number;
+    readonly decodeTokens: number;
+}
+export interface UsageBreakdown {
+    readonly key: string;
+    readonly calls: number;
+    readonly inputTokens: number;
+    readonly outputTokens: number;
+    readonly cacheReadTokens: number;
+    readonly cacheWriteTokens: number;
+    readonly costUsd: number;
+}
+export declare function totalInput(row: Pick<UsageBreakdown, 'inputTokens' | 'cacheReadTokens' | 'cacheWriteTokens'>): number;
 /** One recorded call. */
 export interface LedgerEntry {
     /** Epoch milliseconds when the call finished. */
@@ -47,6 +75,8 @@ export interface LedgerEntry {
     readonly cacheWriteTokens: number;
     /** Cost in USD, or null when this model has no known price. */
     readonly costUsd: number | null;
+    readonly usageReported?: boolean;
+    readonly timing?: AttemptMetrics;
 }
 /** One model's rollup. */
 export interface ModelTotals {
@@ -82,6 +112,10 @@ export interface UsageReport {
      * page must say so instead of presenting the number as a bill.
      */
     readonly pricedAs: 'base-tier';
+    readonly performance?: UsagePerformance;
+    readonly accounts?: readonly UsageBreakdown[];
+    readonly days?: readonly UsageBreakdown[];
+    readonly missingUsageCalls?: number;
     /**
      * Calls recovered from session logs that this plugin did not serve.
      *
