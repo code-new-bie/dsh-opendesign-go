@@ -274,3 +274,9 @@ it('offers accounting as a disclosure only after obtaining quota windows', () =>
   expect(html).toContain('套餐对账（高级）')
   expect(html).toMatch(/<details[^>]*><summary>套餐对账（高级）/)
 })
+
+it('does not paint an old console-session error as the browser account quota',()=>{
+  const html=render({...BASE,apiKeyEnv:'OPENDESIGN_BROWSER_LOGIN',usageJson:JSON.stringify({asOf:new Date().toISOString(),tier:'',eligible:false,windows:[],error:'console session expired or invalid'})})
+  expect(html).not.toContain('额度接口拒绝凭据')
+  expect(html).toContain('尚未读取额度')
+})
