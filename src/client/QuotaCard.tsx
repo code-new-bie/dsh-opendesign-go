@@ -11,7 +11,7 @@
 import type { ReactElement } from 'react'
 import { creditsToNumber } from '../usage-contract.ts'
 import type { QuotaWindow, UsageSnapshot } from '../usage-contract.ts'
-import { barColor, daysToExhaust, resetCountdown, windowLabel } from './usage-format.ts'
+import { barColor, resetCountdown, windowLabel } from './usage-format.ts'
 import { Badge, Bar, Button, Card } from './ui/primitives.tsx'
 import styles from './QuotaCard.module.css'
 
@@ -38,7 +38,6 @@ function WindowRow({ window, creditsPerUsd }: {
     if (used === null) return undefined
     return `$${(used / creditsPerUsd).toFixed(2)}`
   }
-  const exhaust = daysToExhaust(window)
   const usedUsd = dollars(window.usedCredits)
   const limitUsd = dollars(window.limitCredits)
   // Remaining money, to match the percentage and the bar above it.
@@ -68,9 +67,6 @@ function WindowRow({ window, creditsPerUsd }: {
             <div className={styles.windowFoot}>
               <span>剩余 {remainingUsd} / {limitUsd}</span>
               {usedUsd !== undefined && <span>（已用 {usedUsd}）</span>}
-              {exhaust !== undefined && (
-                <span>· 照此速率约 {exhaust < 1 ? '不足 1' : exhaust.toFixed(1)} 天用完</span>
-              )}
             </div>
           )}
         </>
@@ -188,9 +184,9 @@ function PlanSpendComparison({ snapshot, ledgerCostUsd }: {
 
   return (
     <div className={styles.spend}>
-      <span>本周期已扣 {planSpent.toFixed(2)} 美元（按 {rate} credits = $1 折算）</span>
+      <span>最长额度窗口已用 {planSpent.toFixed(2)} 美元（按 {rate} credits = $1 折算）</span>
       {measured !== undefined && (
-        <span>经本插件 {measured.toFixed(4)} 美元（按厂商单价估算，不含官方客户端与其他工具）</span>
+        <span>插件本地估算 {measured.toFixed(4)} 美元（非同周期账单）</span>
       )}
     </div>
   )
