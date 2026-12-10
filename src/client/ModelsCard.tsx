@@ -63,7 +63,7 @@ export function ModelsCard({ form, config, editable }: {
   const rows = catalog === undefined ? [] : catalogRowsOf(catalog)
   const mismatched = catalog === undefined && parseCatalog(config?.catalogJson) !== undefined
   const refresh = (): void => {
-    void form.mutate([{ op: 'set', path: ['refreshNonce'], value: String(Date.now()) }])
+    void form.mutate([{ op: 'set', path: ['refreshNonce'], value: 'models:'+Date.now() }])
       .then(accepted => { if (accepted === false) setError('宿主拒绝了刷新请求') })
       .catch((reason: unknown) => setError(String(reason)))
   }
@@ -189,9 +189,9 @@ export function ModelsCard({ form, config, editable }: {
         <Field label="搜索模型"><Input value={query} onChange={setQuery} placeholder="名称或模型 ID" /></Field>
       </div>
       <div className={styles.editorFoot}>
-        {([{id:'all',label:'全部'}, {id:'coding',label:'Coding Plan'}, {id:'other',label:'其他文本'}, {id:'image',label:'图像'}] as const).map(item => <Button key={item.id} variant={filter === item.id ? 'primary' : 'ghost'} onClick={() => setFilter(item.id)}>{item.label}</Button>)}
+        {([{id:'all',label:'全部'}, {id:'coding',label:'套餐内'}, {id:'other',label:'其他文本'}, {id:'image',label:'图像'}] as const).map(item => <Button key={item.id} variant={filter === item.id ? 'primary' : 'ghost'} onClick={() => setFilter(item.id)}>{item.label}</Button>)}
       </div>
-      {strictMode && <div className={styles.editorFoot}><span className={styles.cap}>套餐规则允许 {allowedRows.length} / {rows.length} 个</span><Button onClick={() => setShowBlocked(!showBlocked)}>{showBlocked ? '隐藏未确认模型' : '查看未确认模型'}</Button></div>}
+      {strictMode && <div className={styles.editorFoot}><span className={styles.cap}>套餐规则允许 {allowedRows.length} / {rows.length} 个</span><Button onClick={() => setShowBlocked(!showBlocked)}>{showBlocked ? '隐藏未开放模型' : '查看未开放模型'}</Button></div>}
       <span className={styles.cap}>已启用 {enabledCount} · 允许 {allowedRows.length} · 目录 {rows.length} · 当前显示 {shownRows.length}</span>
       {shownRows.length === 0 && rows.length > 0 && <p className={styles.hint}>当前筛选没有匹配模型。</p>}
       <div className={styles.list}>
@@ -233,7 +233,7 @@ export function ModelsCard({ form, config, editable }: {
                   <div className={styles.modelSide}>
                     <span className={styles.modelMeta}>
                       窗口 {context === undefined ? '未知' : tokens(context)}
-                      {context !== undefined && max !== undefined ? `（插件输入上限 ${tokens(usableInputTokens(context, max))}）` : ''}
+                      {context !== undefined && max !== undefined ? `（理论输入上限 ${tokens(usableInputTokens(context, max))}）` : ''}
                       {' · '}输出 {max === undefined ? '未知' : tokens(max)}
                       {override !== undefined && <span className={styles.edited}>（已改）</span>}
                       {undocumented && <span className={styles.generic}>{model.metadata ? '参考参数' : '参数未收录 · 通用默认值'}</span>}
