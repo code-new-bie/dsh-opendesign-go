@@ -109,18 +109,18 @@ export const MODEL_DEFAULTS: Readonly<Record<string, ModelParams>> = {
   // Anthropic: 1M context (widened from the earlier 200K) and 128K max output.
   // The context figure is independently confirmed: overflowing the endpoint
   // reports "maximum context length is 1000000 tokens".
-  'claude-haiku-5.5': { contextWindow: 1_000_000, maxTokens: 128_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','minimal','low','medium','high','xhigh','max'] },
+  'claude-haiku-5.5': { contextWindow: 1_000_000, maxTokens: 128_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','low','medium','high','xhigh','max'] },
   // api-docs.deepseek.com/zh-cn/quick_start/pricing: 1M context, 384K output.
   // Its footnote 1 says both retired ids (`deepseek-v4-flash` and
   // `deepseek-v4-flash-vision-exp`) are still callable but now served by
   // DeepSeek-V4.1-Flash-1017 — so both inherit V4.1-Flash's limits *and* its
   // image support. Declaring only one of them image-capable described the same
   // backend two different ways and hid the capability behind the other id.
-  'deepseek-v4-flash': { contextWindow: 1_000_000, maxTokens: 384_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','minimal','low','medium','high','xhigh','ultra','max'] },
-  'deepseek-v4-flash-vision-exp': { contextWindow: 1_000_000, maxTokens: 384_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','minimal','low','medium','high','xhigh','ultra','max'] },
+  'deepseek-v4-flash': { contextWindow: 1_000_000, maxTokens: 384_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','low','high','max'] },
+  'deepseek-v4-flash-vision-exp': { contextWindow: 1_000_000, maxTokens: 384_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','low','high','max'] },
   // The same pricing table's 功能 row marks 图像理解 as 不支持 for V4-Pro.
-  'deepseek-v4-pro': { contextWindow: 1_000_000, maxTokens: 384_000, inputModalities: ['text'], reasoningEfforts: ['none','minimal','low','medium','high','xhigh','ultra','max'] },
-  'deepseek-v4.1-flash': { contextWindow: 1_000_000, maxTokens: 384_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','minimal','low','medium','high','xhigh','ultra','max'] },
+  'deepseek-v4-pro': { contextWindow: 1_000_000, maxTokens: 384_000, inputModalities: ['text'], reasoningEfforts: ['none','low','high','max'] },
+  'deepseek-v4.1-flash': { contextWindow: 1_000_000, maxTokens: 384_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','low','high','max'] },
   // The slow tier of the model above, so everything it inherits comes from the
   // same vendor table. DeepSeek documents neither the id nor its limits: the
   // name and the tier itself are OpenDesign's (https://open-design.ai/pricing/
@@ -133,7 +133,7 @@ export const MODEL_DEFAULTS: Readonly<Record<string, ModelParams>> = {
   // images are read correctly (a purple/yellow split answers "purple and
   // yellow"), making the gateway's `input_modalities: ["text"]` for this id
   // wrong in the same way its output_budget was.
-  'deepseek-v4.1-flash-eco': { contextWindow: 1_000_000, maxTokens: 384_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','minimal','low','medium','high','xhigh','max'] },
+  'deepseek-v4.1-flash-eco': { contextWindow: 1_000_000, maxTokens: 384_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','low','high','max'] },
   // docs.bigmodel.cn/cn/guide/models/vlm/glm-5.3-flash and its English mirror
   // docs.z.ai/guides/vlm/glm-5.3-flash both state 1M context, 128K max output.
   'glm-5.3-flash': { contextWindow: 1_000_000, maxTokens: 128_000, inputModalities: ['text', 'image'], reasoningEfforts: ['low','high','max'] },
@@ -143,22 +143,22 @@ export const MODEL_DEFAULTS: Readonly<Record<string, ModelParams>> = {
   // same shape as Hy4 Preview's 960000 + 64000. Note that a 1.5M-token prompt
   // was accepted without an error, so the endpoint does not enforce this bound
   // itself; the documented limit is the one used here.
-  'gpt-6-luna': { contextWindow: 1_050_000, maxTokens: 128_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','minimal','low','medium','high','xhigh','ultra','max'] },
+  'gpt-6-luna': { contextWindow: 1_050_000, maxTokens: 128_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','low','medium','high','xhigh','max'] },
   // tencentcloud.com/techpedia/148044: 1M context, 960K max input, 64K output.
-  'hy4-preview': { contextWindow: 1_000_000, maxTokens: 64_000, inputModalities: ['text'], reasoningEfforts: ['none','minimal','low','medium','high','xhigh','max'] },
+  'hy4-preview': { contextWindow: 1_000_000, maxTokens: 64_000, inputModalities: ['text'], reasoningEfforts: ['none','high'] },
   // platform.kimi.com/docs/guide/kimi-k2-7-code-quickstart: 256K context, and
   // the endpoint reports "Range of max_tokens should be [1, 262144]".
-  'kimi-k2.7-code': { contextWindow: 262_144, maxTokens: 262_144, inputModalities: ['text', 'image'], reasoningEfforts: ['none','minimal','low','medium','high','xhigh','max'] },
+  'kimi-k2.7-code': { contextWindow: 262_144, maxTokens: 262_144, inputModalities: ['text', 'image'], reasoningEfforts: [] },
   // mimo.mi.com/docs/zh-CN/quick-start/summary/model: 1M context, 128K output.
-  'mimo-v2.6-flash': { contextWindow: 1_000_000, maxTokens: 128_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','minimal','low','medium','high','xhigh','max'] },
-  'mimo-v2.6-pro': { contextWindow: 1_000_000, maxTokens: 128_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','minimal','low','medium','high','xhigh','max'] },
+  'mimo-v2.6-flash': { contextWindow: 1_000_000, maxTokens: 128_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','high'] },
+  'mimo-v2.6-pro': { contextWindow: 1_000_000, maxTokens: 128_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','high'] },
   // platform.minimax.io/docs/guides/text-generation: 1M context. The model always
   // thinks, so `none` is not an option — the gateway answers 400 every time it is
   // sent, which matches the vendor note that this id "requires adaptive thinking".
   // Its effort list is the only one in this table that starts at `minimal` while
   // still reaching `max`; `ultra` is rejected the same way. The 524,288 output
   // ceiling is measured, not documented: 524,288 is accepted and 524,289 is not.
-  'minimax-m3.1-flash': { contextWindow: 1_000_000, maxTokens: 524_288, inputModalities: ['text', 'image'], reasoningEfforts: ['minimal','low','medium','high','xhigh','max'] },
+  'minimax-m3.1-flash': { contextWindow: 1_000_000, maxTokens: 524_288, inputModalities: ['text', 'image'], reasoningEfforts: ['low','medium','high','xhigh','max'] },
 }
 
 /**
@@ -170,17 +170,13 @@ export const MODEL_DEFAULTS: Readonly<Record<string, ModelParams>> = {
  * numbers are generic, because a wrong context window changes truncation
  * behaviour and a wrong output cap changes `max_tokens`.
  *
- * The reasoning list is the full range for the same reason as an unknown id in
- * `resolveModel`: this build cannot know which values the model refuses, and
- * hiding levels is the worse error.
+ * Unknown effort capabilities are not guessed. A gateway declaration can supply them.
  */
 export const GENERIC_DEFAULTS: ModelParams = Object.freeze({
   contextWindow: 1_000_000,
   maxTokens: 128_000,
   inputModalities: Object.freeze(['text', 'image'] as const) as readonly ModelModality[],
-  reasoningEfforts: Object.freeze([
-    'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'ultra', 'max',
-  ] as const) as readonly ReasoningEffortName[],
+  reasoningEfforts: Object.freeze([]) as readonly ReasoningEffortName[],
 })
 
 export const MIN_CONTEXT_WINDOW = 1_000
@@ -245,7 +241,7 @@ export function paramsOf(
     contextWindow: metadata?.contextWindow ?? GENERIC_DEFAULTS.contextWindow,
     maxTokens: metadata?.maxTokens ?? GENERIC_DEFAULTS.maxTokens,
     inputModalities: metadata?.inputModalities ?? GENERIC_DEFAULTS.inputModalities,
-    reasoningEfforts: metadata?.reasoningEfforts ?? GENERIC_DEFAULTS.reasoningEfforts,
+    reasoningEfforts: officialEffortsOf(model) ?? metadata?.reasoningEfforts ?? GENERIC_DEFAULTS.reasoningEfforts,
   }
   const override = overrides?.[model]
   if (override === undefined) return base
@@ -271,36 +267,57 @@ function clamp(value: number | undefined, fallback: number, min: number, max: nu
   return Math.round(value)
 }
 
-/**
- * Every reasoning effort any model on this plan accepts, ordered weakest first.
- *
- * Established one value at a time against the gateway: an accepted value answers
- * 200 and a rejected one answers 400. The rejection body does **not** enumerate
- * the legal set — it is the bare `[code=invalid_request_error] The request is
- * invalid. Please check the request parameters.` — so each entry in
- * {@link MODEL_DEFAULTS} is a probe result, not a value read out of an error. The
- * order is what a picker renders, so it runs none → max.
- *
- * Accepted is not the same as distinct. DeepSeek's own thinking-mode guide maps
- * seven of these onto three strengths (`minimal`/`low` → low, `medium`/`high`/
- * `xhigh` → high, `max`/`ultra` → max), and measuring `reasoning_tokens` on this
- * gateway reproduces exactly those three groups. The full list is kept anyway:
- * every value is legal, and dropping the aliases would silently move anyone on
- * the default `medium` down to `low`.
- */
+/** Shared labels only; capabilities come from each exact model, never this union. */
 export const REASONING_EFFORTS = [
   { id: 'none', name: '关闭' },
   { id: 'minimal', name: '最低' },
   { id: 'low', name: '低' },
   { id: 'medium', name: '中' },
   { id: 'high', name: '高' },
-  { id: 'xhigh', name: '较高' },
-  { id: 'ultra', name: '极高' },
+  { id: 'xhigh', name: '极高' },
+  { id: 'ultra', name: 'Ultra' },
   { id: 'max', name: '最高' },
 ] as const
 
 /** Reasoning effort used when a caller omits one. */
 export const DEFAULT_REASONING_EFFORT = 'medium'
+
+/** Official levels for newer exact IDs without inventing capacity defaults. */
+const EXTRA_EFFORTS: Readonly<Record<string,readonly ReasoningEffortName[]>> = {
+  'glm-5.4':['low','high','max'], 'glm-5.3':['low','high','max'], 'glm-5.3-flashx-legal':['low','high','max'],
+  'hy4':['none','high'], 'hy4-flash':['none','high'],
+  'minimax-m4':['low','medium','high','xhigh','max'],
+  'muse-ember-1.1':['minimal','low','medium','high','xhigh','max'],
+  'muse-ember-1.0':['minimal','low','medium','high','xhigh','max'],
+  'kimi-k2.7-code-highspeed':[], 'kimi-k3':['low','high','max'], 'kimi-k3.1-pro':['low','high','max'], 'kimi-k3.1-pro-highspeed':['low','high','max'],
+  'mimo-v2.6-pro-ultraspeed':['none','high'],
+}
+export function officialEffortsOf(model:string): readonly ReasoningEffortName[] | undefined {
+  return Object.hasOwn(MODEL_DEFAULTS,model) ? MODEL_DEFAULTS[model]?.reasoningEfforts : Object.hasOwn(EXTRA_EFFORTS,model) ? EXTRA_EFFORTS[model] : undefined
+}
+export function defaultEffortOf(model:string): ReasoningEffortName | undefined {
+  if (model.startsWith('deepseek-') && officialEffortsOf(model)) return 'high'
+  if (['glm-5.4','glm-5.3','glm-5.3-flash','glm-5.3-flashx','glm-5.3-flashx-legal','minimax-m3.1-flash','minimax-m4','muse-ember-1.1','muse-ember-1.0','kimi-k3','kimi-k3.1-pro','kimi-k3.1-pro-highspeed'].includes(model)) return 'max'
+  if (['hy4','hy4-flash','hy4-preview'].includes(model)) return 'high'
+  if (['claude-haiku-5.5','gpt-6-luna'].includes(model)) return 'medium'
+  return undefined
+}
+/** Only documented equivalent legacy choices are mapped; no invented strengths. */
+export function canonicalEffort(model:string, effort:string|undefined): string|undefined {
+  if (effort===undefined) return undefined
+  if (model.startsWith('deepseek-') && officialEffortsOf(model)) {
+    if (effort==='minimal') return 'low'
+    if (effort==='medium'||effort==='xhigh') return 'high'
+    if (effort==='ultra') return 'max'
+  }
+  if (binaryThinkingModel(model)) return effort==='none'?'none':'high'
+  if (officialEffortsOf(model)?.length===0) return undefined
+  return effort
+}
+export function binaryThinkingModel(model:string): boolean {
+  return ['mimo-v2.6-flash','mimo-v2.6-pro','mimo-v2.6-pro-ultraspeed','hy4','hy4-flash','hy4-preview'].includes(model)
+}
+
 
 /**
  * Read the enabled-model list from its serialized config field.
