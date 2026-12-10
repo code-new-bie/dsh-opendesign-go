@@ -100,8 +100,8 @@ export function sanitizeGatewayMetadata(raw: unknown): GatewayModelMetadata | un
  * gateway's `metadata.output_budget` broadcast metadata rather than an enforced
  * limit. Using it would under-report what the model can do.
  *
- * Where a vendor publishes 384K output and 1M context, those are the numbers
- * here. DeepSeek's docs also note that `deepseek-v4-flash` and
+ * DeepSeek's official /models example gives exact 1,048,576 context and
+ * 393,216 output; do not round these capacities down to decimal shorthand. DeepSeek's docs also note that `deepseek-v4-flash` and
  * `deepseek-v4-flash-vision-exp` are retired ids still routed to V4.1-Flash, so
  * they keep V4.1-Flash's limits.
  */
@@ -110,30 +110,30 @@ export const MODEL_DEFAULTS: Readonly<Record<string, ModelParams>> = {
   // The context figure is independently confirmed: overflowing the endpoint
   // reports "maximum context length is 1000000 tokens".
   'claude-haiku-5.5': { contextWindow: 1_000_000, maxTokens: 128_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','low','medium','high','xhigh','max'] },
-  // api-docs.deepseek.com/zh-cn/quick_start/pricing: 1M context, 384K output.
+  // https://api-docs.deepseek.com/api/list-models/: exact context and output.
   // Its footnote 1 says both retired ids (`deepseek-v4-flash` and
   // `deepseek-v4-flash-vision-exp`) are still callable but now served by
   // DeepSeek-V4.1-Flash-1017 — so both inherit V4.1-Flash's limits *and* its
   // image support. Declaring only one of them image-capable described the same
   // backend two different ways and hid the capability behind the other id.
-  'deepseek-v4-flash': { contextWindow: 1_000_000, maxTokens: 384_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','low','high','max'] },
-  'deepseek-v4-flash-vision-exp': { contextWindow: 1_000_000, maxTokens: 384_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','low','high','max'] },
+  'deepseek-v4-flash': { contextWindow: 1_048_576, maxTokens: 393_216, inputModalities: ['text', 'image'], reasoningEfforts: ['none','low','high','max'] },
+  'deepseek-v4-flash-vision-exp': { contextWindow: 1_048_576, maxTokens: 393_216, inputModalities: ['text', 'image'], reasoningEfforts: ['none','low','high','max'] },
   // The same pricing table's 功能 row marks 图像理解 as 不支持 for V4-Pro.
-  'deepseek-v4-pro': { contextWindow: 1_000_000, maxTokens: 384_000, inputModalities: ['text'], reasoningEfforts: ['none','low','high','max'] },
-  'deepseek-v4.1-flash': { contextWindow: 1_000_000, maxTokens: 384_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','low','high','max'] },
+  'deepseek-v4-pro': { contextWindow: 1_048_576, maxTokens: 393_216, inputModalities: ['text'], reasoningEfforts: ['none','low','high','max'] },
+  'deepseek-v4.1-flash': { contextWindow: 1_048_576, maxTokens: 393_216, inputModalities: ['text', 'image'], reasoningEfforts: ['none','low','high','max'] },
   // The slow tier of the model above, so everything it inherits comes from the
   // same vendor table. DeepSeek documents neither the id nor its limits: the
   // name and the tier itself are OpenDesign's (https://open-design.ai/pricing/
   // lists "DeepSeek V4.1 Flash Eco" and https://open-design.ai/model-credits/
   // warns it "may respond more slowly at times", recommending it for batch
   // work). Everything else here was probed against the same gateway: every
-  // effort base takes is accepted except `ultra`, which fails deterministically
+  // legacy effort aliases were tested before canonical levels were introduced; `ultra` failed deterministically
   // with `[code=upstream_error]` in under a second across five rounds, so the
   // list stops at `max` without `ultra`; `max_tokens: 384000` is accepted; and
   // images are read correctly (a purple/yellow split answers "purple and
   // yellow"), making the gateway's `input_modalities: ["text"]` for this id
   // wrong in the same way its output_budget was.
-  'deepseek-v4.1-flash-eco': { contextWindow: 1_000_000, maxTokens: 384_000, inputModalities: ['text', 'image'], reasoningEfforts: ['none','low','high','max'] },
+  'deepseek-v4.1-flash-eco': { contextWindow: 1_048_576, maxTokens: 393_216, inputModalities: ['text', 'image'], reasoningEfforts: ['none','low','high','max'] },
   // docs.bigmodel.cn/cn/guide/models/vlm/glm-5.3-flash and its English mirror
   // docs.z.ai/guides/vlm/glm-5.3-flash both state 1M context, 128K max output.
   'glm-5.3-flash': { contextWindow: 1_000_000, maxTokens: 128_000, inputModalities: ['text', 'image'], reasoningEfforts: ['low','high','max'] },
