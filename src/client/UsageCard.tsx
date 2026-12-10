@@ -95,15 +95,11 @@ export function UsageCard({ report }: { readonly report: UsageReport | undefined
         ))}
       </div>
 
-      <p className={styles.foot}>
-        已知 Coding Plan 常规倍率的模型，按厂商基础档估价折算的参考扣减：
-        {money(report.models.reduce((sum, row) => sum + (estimateCodingDebit(row.model, row.costUsd) ?? 0), 0))}。
-        仅用于比较，不等于 OpenDesign 实际账单；未确认归属、活动倍率、旗舰额度及钱包消耗未纳入。
-      </p>
-      <p className={styles.foot}>
-        金额按官方公开价目表的<b>基础档</b>估算：超出阶梯阈值的请求会被低估；标「未定价」的模型只计 token，不计金额。
-        这不是账单，实际扣费以 OpenDesign 控制台为准。
-      </p>
+      <p className={styles.foot}>以上为本插件本地统计，金额为 API 基础档估算，不是实际账单。</p>
+      <details className={styles.foot}><summary>查看估算口径</summary>
+        <p>已知 Coding Plan 参考倍率折算：{money(report.models.reduce((sum,row)=>sum+(estimateCodingDebit(row.model,row.costUsd)??0),0))}。未计活动倍率、旗舰额度及钱包消耗。</p>
+        <p>超过阶梯阈值的请求可能被低估；未定价模型只计 token。实际扣费以 OpenDesign 控制台为准。</p>
+      </details>
     </Card>
   )
 }
