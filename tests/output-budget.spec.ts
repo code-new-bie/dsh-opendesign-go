@@ -1,41 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
-  MIN_OUTPUT_TOKENS,
-  OUTPUT_RESERVE_FRACTION,
   estimatePromptTokens,
   fitMaxTokens,
-  reservedOutputTokens,
-  usableInputTokens,
 } from '../src/output-budget.ts'
 
 describe('output budget', () => {
-  it('reserves a quarter of the window, capped by the model output limit', () => {
-    // 1M window, 384K output: the quarter share wins.
-    expect(reservedOutputTokens(1_000_000, 384_000)).toBe(250_000)
-    // 1M window, 64K output: the model cap wins because it is smaller.
-    expect(reservedOutputTokens(1_000_000, 64_000)).toBe(64_000)
-    // 128K window, 128K output: a quarter, not the whole window.
-    expect(reservedOutputTokens(128_000, 128_000)).toBe(32_000)
-    expect(OUTPUT_RESERVE_FRACTION).toBe(0.25)
-  })
-
-  it('reports the input budget, which is what the harness measures against', () => {
-    // Reporting the advertised window instead makes every compaction decision
-    // late by the reservation, which is how a conversation at 60% of the window
-    // was still refused as too long.
-    expect(usableInputTokens(1_000_000, 384_000)).toBe(750_000)
-    expect(usableInputTokens(1_000_000, 64_000)).toBe(936_000)
-    // A model advertising an output as large as its window must not report zero.
-    expect(usableInputTokens(262_144, 262_144)).toBe(196_608)
-  })
-
-  it('never reports a zero or negative window', () => {
-    // Even a window smaller than the smallest sensible reservation stays usable.
-    expect(usableInputTokens(1_000, 10_000)).toBeGreaterThan(0)
-    expect(reservedOutputTokens(1_000, 10_000)).toBe(250)
-    expect(usableInputTokens(0, 10_000)).toBe(0)
-  })
-
   it('keeps the requested reservation when the prompt leaves room', () => {
     expect(fitMaxTokens(384_000, 1_048_576, 100_000)).toBe(384_000)
     expect(fitMaxTokens(4_096, 1_048_576, 900_000)).toBe(4_096)
@@ -47,12 +16,12 @@ describe('output budget', () => {
     expect(fitMaxTokens(384_000, 1_048_576, 900_000)).toBe(148_576)
   })
 
-  it('omits the reservation entirely when the prompt already fills the window', () => {
+  it('allows even a small positive output budget and omits only when no room remains', () => {
     // Sending any reservation here is refused, and sending the advertised one is
     // what produced "context window exceeded" at a third of the real window.
-    expect(fitMaxTokens(384_000, 1_048_576, 1_048_000)).toBeUndefined()
+    expect(fitMaxTokens(384_000, 1_048_576, 1_048_000)).toBe(576)
     expect(fitMaxTokens(384_000, 1_048_576, 1_200_000)).toBeUndefined()
-    expect(MIN_OUTPUT_TOKENS).toBe(1_024)
+    expect(fitMaxTokens(384_000, 1_048_576, 1_048_576)).toBeUndefined()
   })
 
   it('estimates ASCII and wide text at their own rates, not a shared average', () => {
