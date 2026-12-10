@@ -22,6 +22,7 @@ import type { UsageSnapshot } from '../usage-contract.ts'
 import { parseReport, parseUsage } from '../usage-contract.ts'
 import { parseRouteDiagnostics } from '../diagnostics.ts'
 import { catalogForConfig } from '../catalog.ts'
+import { coverageOf } from '../model-coverage.ts'
 import { QuotaCard } from './QuotaCard.tsx'
 import { BillingCard } from './BillingCard.tsx'
 import { parseBaseline, parsePlanOverrides, planOf } from '../plans.ts'
@@ -85,6 +86,7 @@ export function OpenDesignSection({
   )
   const value = snapshot.value
   const enabled = value?.enabled ?? true
+  const isBrowser = value?.apiKeyEnv === BROWSER_LOGIN_REF
   const editable = snapshot.status === 'ready' && snapshot.writable
   const useVela = value?.useVelaCredential ?? false
   // The host publishes each quota reading into the config document, which this
@@ -143,12 +145,16 @@ export function OpenDesignSection({
    * before the CLI answers.
    */
   const [refreshingSince, setRefreshingSince] = useState<number | undefined>(undefined)
+  const [refreshError, setRefreshError] = useState('')
   const refreshQuota = (): void => {
     const at = Date.now()
     setRefreshingSince(at)
+    setRefreshError('')
     void form.mutate([{ op: 'set', path: ['refreshNonce'], value: String(at) }])
+      .then(accepted => { if (accepted === false) { setRefreshingSince(undefined); setRefreshError('宿主拒绝了刷新请求') } })
       .catch((error: unknown) => {
         setRefreshingSince(undefined)
+        setRefreshError('额度刷新请求失败，请重试')
         console.error('llm-opendesign-go: could not request a quota refresh', error)
       })
   }
@@ -162,7 +168,7 @@ export function OpenDesignSection({
     // A read that never lands would leave the button stuck on "读取中…", so the
     // wait is bounded: the request is one CLI call, not a state to hold forever.
     if (!refreshing) return undefined
-    const timer = setTimeout(() => { setRefreshingSince(undefined) }, 15_000)
+    const timer = setTimeout(() => { setRefreshingSince(undefined); setRefreshError('暂未收到额度刷新结果，请检查连接后重试') }, 40_000)
     return () => { clearTimeout(timer) }
   }, [refreshing])
 
@@ -239,7 +245,7 @@ export function OpenDesignSection({
           <span className={styles.subtitle}>当前账号</span>
           <strong>{value?.apiKeyEnv === BROWSER_LOGIN_REF ? '浏览器授权账号' : value?.accounts?.find(a => a.apiKeyEnv === value.apiKeyEnv)?.name ?? value?.apiKeyEnv ?? '未配置'}</strong>
         </div>
-        <Badge tone={enabled && routeState?.registered ? 'ok' : 'warn'}>{!enabled ? '已停用' : routeState?.registered ? '已连接' : '待验证'}</Badge>
+        <Badge tone={enabled && routeState?.registered ? 'ok' : 'warn'}>{!enabled ? '已停用' : routeState?.registered ? '已注册' : '待验证'}</Badge>
         <Switch checked={enabled} disabled={!editable} label="启用 OpenDesign Go" onChange={toggle} />
       </div>
       <div role="tablist" aria-label="OpenDesign 设置" className={styles.tabs}>
@@ -298,7 +304,7 @@ export function OpenDesignSection({
       <div role="tabpanel" id={`${tabId}-panel-connection`} aria-labelledby={`${tabId}-connection`} hidden={tab !== 'connection'} className={styles.tabPanel}>
       <BrowserLoginCard form={form} config={value} editable={editable} active={tab === 'connection'} call={browserLogin} />
       <AccountsCard form={form} config={value} editable={editable} execute={execute} channelState={channelState} />
-      <Card
+      {isBrowser ? <Card title="额度来源" description="使用当前浏览器授权读取实际套餐额度，不混用本机登录或其他账号。" badge={<Badge tone="ok">设备授权</Badge>} /> : <Card
         title="额度来源"
         description="决定 5 小时 / 7 天额度从哪里读取。"
         badge={useVela ? <Badge tone="ok">本机登录</Badge> : <Badge>会话凭据</Badge>}
@@ -320,7 +326,7 @@ export function OpenDesignSection({
             若 OpenDesign 升级后格式变化，这里会显示失败原因而不是给出错误数字。
           </p>
         )}
-      </Card>
+      </Card>}
 
       </div>
       <div role="tabpanel" id={`${tabId}-panel-models`} aria-labelledby={`${tabId}-models`} hidden={tab !== 'models'} className={styles.tabPanel}>
@@ -337,14 +343,15 @@ export function OpenDesignSection({
         refreshing={refreshing}
       />
 
-      <BillingCard
+      {refreshError && <p role="alert" className={styles.routeLine}>{refreshError}</p>}
+      {usage !== undefined && usage.windows.length > 0 && <details className={styles.secondaryDetails}><summary>套餐对账（高级）</summary><BillingCard
         snapshot={usage}
         plan={plan}
         measuredUsd={report?.costUsd}
         baseline={baseline}
         onAlign={usage === undefined ? undefined : align}
         editable={editable}
-      />
+      /></details>}
 
       <UsageCard report={report} />
 
@@ -359,14 +366,14 @@ export function OpenDesignSection({
         <span className={styles.footerSep}>·</span>
         <span>GitHub {versionLine.github === undefined ? '未知' : `v${versionLine.github}`}</span>
         <span className={styles.footerSep}>·</span>
-        <span>Fork 独立更新 · npm 已禁用</span>
+        <span>GitHub 更新</span>
         <span className={styles.footerSep}>·</span>
         <span className={styles.versionState}>
           {versionState === 'outdated'
             ? '有新版本'
-            : versionState === 'current' ? '已是最新' : '无法检查更新'}
+            : versionState === 'current' ? '已是最新' : '暂无可确认的正式发布版本'}
         </span>
-        <a className={styles.link} href={FORK_RELEASES_URL} target="_blank" rel="noreferrer noopener">查看 Fork 发布</a>
+        <a className={styles.link} href={FORK_RELEASES_URL} target="_blank" rel="noreferrer noopener">查看版本发布</a>
         <Button disabled={checkingVersion || upgrading} onClick={() => {
           setCheckingVersion(true); setConfirmVersion(undefined); setUpdateOutcome(undefined)
           void fetchForkRelease().then(version => setManualVersionJson(forkSnapshotOf(version))).finally(() => setCheckingVersion(false))
@@ -444,7 +451,8 @@ export function OpenDesignSection({
               <span className={styles.footerSep}>·</span>
               <span>凭据={routeState.credentialResolved ? '已解析' : '未解析'}（{routeState.triedRef || '无'}）</span>
               <span className={styles.footerSep}>·</span>
-              <span>目录模型 {modelCount.count} 个</span>
+              <span>网关目录 {modelCount.count} 个</span>
+              {isBrowser && <span> · 已核实套餐覆盖 {catalogForConfig(value)?.ids.filter(id => coverageOf(catalogForConfig(value)?.coverage,id)==='included').length ?? 0} 个</span>}
               {routeState.lastError !== undefined && (
                 <>
                   <span className={styles.footerSep}>·</span>

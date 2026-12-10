@@ -40,6 +40,7 @@ import { costOf, summarize } from './usage-ledger.ts'
 import { priceOf } from './pricing.ts'
 import { locateVela } from './vela-locate.ts'
 import { readVelaUsage } from './vela-billing.ts'
+import { readBrowserQuota } from './browser-quota.ts'
 import type { RouteDiagnostics } from './diagnostics.ts'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { join } from 'node:path'
@@ -304,16 +305,13 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
    */
   const refreshUsage = async (options: { force?: boolean } = {}): Promise<UsageSnapshot | undefined> => {
     const config = current()
+    const source = usageSource(config)
     let snapshot: UsageSnapshot
     if (browserAccount(config)) {
       // Both reads use the same captured grant; never borrow desktop quota.
       const grant = await browserGrantFor(browserStore, config)
-      const browserUsage = new OpenDesignUsageService({
-        resolveSession: async () => grant?.controlKey,
-        workspaceOf: () => grant?.workspaceId,
-        activeRef: () => BROWSER_LOGIN_REF,
-      })
-      snapshot = await browserUsage.read()
+      snapshot = await readBrowserQuota(grant)
+      if ((await browserGrantFor(browserStore,current()))?.binding !== grant?.binding) return undefined
     } else if (config.useVelaCredential) {
       const vela = locateVela()
       if (vela === undefined) {
@@ -334,10 +332,12 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     } else {
       snapshot = await usage.read()
     }
-    if (usageSource(config) !== usageSource(current())) return undefined
-    if (usable(snapshot)) {
-      lastGoodUsage = { source: usageSource(config), snapshot }
-    } else if (lastGoodUsage !== undefined && lastGoodUsage.source === usageSource(config)) {
+    if (source !== usageSource(current())) return undefined
+    if (snapshot.errorKind === 'auth' || snapshot.errorKind === 'identity' || snapshot.errorKind === 'permission') {
+      lastGoodUsage = undefined
+    } else if (usable(snapshot)) {
+      lastGoodUsage = { source, snapshot }
+    } else if (lastGoodUsage !== undefined && lastGoodUsage.source === source && (!browserAccount(config) || snapshot.errorKind === 'network')) {
       // Publish what was last known to be true. The page renders this as
       // "部分数据缺失" with the older `asOf`, and the composer pill adds that the
       // figures predate the failure — both states exist in the page for exactly
@@ -348,7 +348,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     // finished. They differ when a failure kept the previous numbers, and the
     // page settles its refresh button on this one.
     snapshot = { ...snapshot, attemptedAt: new Date().toISOString() }
-    pendingUsage = { source: usageSource(config), snapshot }
+    pendingUsage = { source, snapshot }
     usageThrottle.request(options.force === true)
     ctx.logger.info(`llm-opendesign-go: quota ${usage.describe(snapshot)}`)
     return snapshot

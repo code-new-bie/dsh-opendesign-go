@@ -98,40 +98,24 @@ export function QuotaCard({ snapshot, loading, ledgerCostUsd, onRefresh, refresh
   /** True while a requested reading has not landed yet. */
   readonly refreshing?: boolean | undefined
 }): ReactElement {
-  if (loading && snapshot === undefined) {
-    return (
-      <Card title="订阅额度">
-        <p className={styles.missing}>正在读取额度…</p>
-      </Card>
-    )
-  }
-
-  if (snapshot === undefined) {
-    return (
-      <Card title="订阅额度" description="勾选下方「使用本机 OpenDesign 的登录凭证」后即可显示真实的 5 小时 / 7 天额度。">
-        <p className={styles.missing}>尚未读取。</p>
-      </Card>
-    )
-  }
-
-  if (snapshot.error !== undefined && snapshot.windows.length === 0) {
-    return (
-      <Card title="订阅额度" badge={<Badge tone="stop">读取失败</Badge>}>
-        <p className={styles.missing}>{snapshot.error}</p>
-      </Card>
-    )
+  const refresh = onRefresh === undefined ? undefined : <Button onClick={onRefresh} disabled={refreshing === true}>{refreshing ? '读取中…' : '刷新额度'}</Button>
+  if (snapshot === undefined || (snapshot.error && snapshot.windows.length === 0 && !snapshot.wallet)) {
+    return <Card title="订阅额度" actions={refresh} badge={snapshot?.error ? <Badge tone="warn">暂不可用</Badge> : undefined}>
+      <p className={styles.missing}>{refreshing || loading ? '正在读取额度…' : snapshot?.error === 'console session expired or invalid' ? '额度接口拒绝凭据，推理连接与额度读取是独立状态。' : snapshot?.error ?? '尚未读取额度，请刷新或检查连接与账号。'}</p>
+      {snapshot?.note && <p className={styles.missing}>{snapshot.note}</p>}
+    </Card>
   }
 
   const period = snapshot.wallet === undefined
     ? ''
     : snapshot.wallet.subscriptionPeriodEnd === undefined
-      ? ' · 额度用尽后按量付费'
+      ? ' '
       : ` · 周期至 ${new Date(snapshot.wallet.subscriptionPeriodEnd).toLocaleDateString()}`
 
   return (
     <Card
       title="订阅额度"
-      description={snapshot.error === undefined ? undefined : `部分数据缺失：${snapshot.error}`}
+      description={snapshot.error ? `部分数据缺失：${snapshot.error}` : snapshot.note}
       actions={(
         <span className={styles.actions}>
           <span className={styles.stamp}>读取于 {new Date(snapshot.asOf).toLocaleTimeString()}</span>
@@ -141,7 +125,7 @@ export function QuotaCard({ snapshot, loading, ledgerCostUsd, onRefresh, refresh
               disabled={refreshing === true}
               // A read spawns the CLI twice and takes about two seconds, so the
               // button reports the wait rather than looking unresponsive.
-              title="立即读取一次额度（约需 2 秒）"
+              title="立即读取当前账号额度"
             >
               {refreshing === true ? '读取中…' : '刷新'}
             </Button>
@@ -150,6 +134,8 @@ export function QuotaCard({ snapshot, loading, ledgerCostUsd, onRefresh, refresh
       )}
     >
       <div className={styles.body}>
+        {snapshot.tier && <span className={styles.windowMeta}>当前套餐：{snapshot.tier.toUpperCase()}</span>}
+        {!snapshot.windows.length && <p className={styles.missing}>{snapshot.eligible ? '暂无可确认的额度窗口' : '暂无套餐窗口'}</p>}
         {snapshot.windows.map((window) => (
           <WindowRow key={window.durationSeconds} window={window} creditsPerUsd={snapshot.creditsPerUsd} />
         ))}
@@ -159,7 +145,7 @@ export function QuotaCard({ snapshot, loading, ledgerCostUsd, onRefresh, refresh
               钱包余额 <span className={styles.walletValue}>${snapshot.wallet.balanceUsd}</span>
               {period}
             </span>
-            <span className={styles.windowMeta}>并发 10（按 2026-10-19 官方口径）</span>
+            
           </div>
         )}
         <PlanSpendComparison snapshot={snapshot} ledgerCostUsd={ledgerCostUsd} />

@@ -65,6 +65,8 @@ export interface UsageSnapshot {
   readonly creditsPerUsd?: number
   /** Set when the quota channel is configured but the last read failed. */
   readonly error?: string
+  readonly errorKind?: 'auth' | 'permission' | 'network' | 'response' | 'identity'
+  readonly note?: string
   /**
    * When the last read was *attempted*, ISO timestamp.
    *
@@ -199,6 +201,8 @@ export function parseUsage(raw: string | undefined): UsageSnapshot | undefined {
     eligible: row.eligible,
     windows,
     ...(typeof row.error === 'string' ? { error: row.error } : {}),
+    ...(typeof row.note === 'string' ? { note: row.note } : {}),
+    ...(['auth','permission','network','response','identity'].includes(String(row.errorKind)) ? { errorKind: row.errorKind as NonNullable<UsageSnapshot['errorKind']> } : {}),
     ...(typeof row.attemptedAt === 'string' ? { attemptedAt: row.attemptedAt } : {}),
   }
   if (typeof row.creditsPerUsd === 'number' && row.creditsPerUsd > 0) {
@@ -235,5 +239,5 @@ export function parseUsage(raw: string | undefined): UsageSnapshot | undefined {
 export function retainedReading(lastGood: UsageSnapshot, failed: UsageSnapshot): UsageSnapshot {
   // A failure without a message would be the worst outcome: stale figures with
   // no sign that they are stale, so the fallback keeps the page honest.
-  return { ...lastGood, error: failed.error ?? '额度读取失败' }
+  return { ...lastGood, error: failed.error ?? '额度读取失败', ...(failed.errorKind ? {errorKind:failed.errorKind}: {}) }
 }
