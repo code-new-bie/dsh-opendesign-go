@@ -241,7 +241,7 @@ export interface OpenDesignConfig {
   /** Parsed enabled-model list, filled by `readConfig`; empty means all. */
   readonly enabledModels?: readonly string[]
   /** Parsed override table, filled by `readConfig`. */
-  readonly modelParams?: Readonly<Record<string, { contextWindow?: number, maxTokens?: number }>>
+  readonly modelParams?: Readonly<Record<string, { contextWindow?: number, maxTokens?: number, protocol?: ProtocolId | 'auto' }>>
   /**
    * Which OpenAI-compatible surface this route speaks.
    *
