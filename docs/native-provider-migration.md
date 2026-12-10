@@ -7,3 +7,6 @@
 - Host native settings editor for dynamically registered providers, actual request headers, credential disposal/rotation, model and reasoning parity, image input and tools must be validated in the real host.
 - Legacy config fields/files remain during migration to preserve existing configuration and tests; the independent stream, ledger, version polling and image generation tool are not mounted by the new entry. Delete unreachable legacy source after real-host verification.
 - No market update or release until compiled artifacts, host tests, real-account parity and in-place upgrade are confirmed.
+
+## Host matrix
+The host probe installs the actual llm-pi-ai package and starts a loopback mock gateway, exercises discovery, native streaming, and disposal. It does not claim live OpenDesign compatibility.

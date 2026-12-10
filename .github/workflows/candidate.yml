@@ -141,7 +141,7 @@ jobs:
 
   sync-integration-dist:
     needs: candidate
-    if: github.event_name == 'push' && github.repository == 'code-new-bie/dsh-opendesign-go' && (github.ref == 'refs/heads/feat/browser-login' || github.ref == 'refs/heads/fix/browser-login-rpc' || github.ref == 'refs/heads/fix/settings-unified' || github.ref == 'refs/heads/fix/v0.1.36-native-capabilities' || github.ref == 'refs/heads/feat/v0.1.37-model-protocols' || github.ref == 'refs/heads/feat/v0.1.38-usage-status')
+    if: github.event_name == 'push' && github.repository == 'code-new-bie/dsh-opendesign-go' && (github.ref == 'refs/heads/feat/browser-login' || github.ref == 'refs/heads/fix/browser-login-rpc' || github.ref == 'refs/heads/fix/settings-unified' || github.ref == 'refs/heads/fix/v0.1.36-native-capabilities' || github.ref == 'refs/heads/feat/v0.1.37-model-protocols' || github.ref == 'refs/heads/feat/v0.1.38-usage-status' || github.ref == 'refs/heads/feat/v0.1.39-native-provider')
     runs-on: ubuntu-latest
     permissions:
       contents: write

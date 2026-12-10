@@ -213,6 +213,8 @@ async function checkHost(version) {
     writeFileSync(join(probe, 'package.json'), JSON.stringify({ name: 'host-probe', private: true, type: 'module' }, null, 2))
 
     const peers = VERSIONED_PEERS.map((name) => `${name}@${version}`)
+    // The real provider registry and inference engine are required for the native route probe.
+    peers.push(`@deepseek-ai/dsh-llm-pi-ai@${version}`)
     const npm = npmCommand()
     const installed = run(
       npm.command,
@@ -259,6 +261,11 @@ async function checkHost(version) {
     const mount = run('node', ['mount.mjs'], probe)
     record('mount', mount.ok, mount.ok ? '' : mount.out.split('\n').slice(-8).join('\n'))
 
+    if (steps.every(step => step.ok)) {
+      cpSync(join(repoRoot, 'scripts', 'native-provider-probe.mjs'), join(probe, 'native-provider-probe.mjs'))
+      const native = run('node', ['native-provider-probe.mjs'], probe)
+      record('native-provider', native.ok, native.ok ? 'real llm-pi-ai discovery, stream, disposal' : native.out.split('\n').slice(-15).join('\n'))
+    }
     return { version, ok: steps.every((step) => step.ok), steps }
   } finally {
     rmSync(probe, { recursive: true, force: true })

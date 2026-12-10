@@ -14,6 +14,7 @@
  *
  * @module dsh-opendesign-go/adapter
  */
+import { assertUsableApiKey } from './credential-key.ts'
 import {
   ACCOUNT_QUOTA_EXCEEDED_CODE,
   IMAGE_OFFLOAD_REQUIRED_CODE,
@@ -22,7 +23,6 @@ import {
   LlmError,
   QUOTA_EXCEEDED_CODE,
   ToolCallId,
-  assertUsableApiKey,
   attributionHeaders,
   errorChain,
 } from '@deepseek-ai/dsh-llm'
