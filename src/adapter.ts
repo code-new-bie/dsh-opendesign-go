@@ -723,14 +723,8 @@ function chatBodyForResponses(
  * `reasoning_effort`, stop sequences are `stop_sequences`, and the system prompt
  * is a top-level string.
  *
- * On reasoning: measured against the gateway, `reasoning_effort` changes nothing
- * here (all six values landed in the same 1000–1700 thinking-character band),
- * while `thinking:{type:'disabled'}` removes the thinking block entirely and
- * drops the cached prompt's input count with it. So the harness's effort enum is
- * translated to the one thing this surface actually obeys: `none` disables
- * thinking, every other effort leaves the model's default on. Sending a
- * per-effort token budget instead would be inventing a mapping the endpoint does
- * not honour.
+ * Native effort-capable models use output_config; other models use the
+ * evidenced binary switch only. Gateway support requires real-account testing.
  * @param options - fully assembled request.
  * @param config - configuration snapshot carrying this model's parameters.
  * @param resolver - image resolver for models that accept images.
@@ -748,10 +742,8 @@ function chatBodyForAnthropic(
     stream: true,
   }
   if (options.temperature !== undefined) body.temperature = options.temperature
-  // `max_tokens` is mandatory on this surface, unlike the other two where an
-  // absent cap lets the provider choose. The clamp below therefore has a floor:
-  // when the prompt fills the window outright, `fitMaxTokens` returns undefined
-  // and omitting the field would be a 400 rather than a small reply.
+  // Anthropic requires max_tokens. If the local estimate cannot fit a positive
+  // cap, preserve the caller's value and let the gateway decide exact capacity.
   const params = paramsOf(options.model, config.modelParams, parseCatalog(config.catalogJson)?.metadata?.[options.model])
   const requested = options.maxTokens ?? params.maxTokens
   const fitted = fitMaxTokens(
@@ -759,7 +751,7 @@ function chatBodyForAnthropic(
     params.contextWindow,
     estimatePromptTokens(projected.messages, projected.tools),
   )
-  body.max_tokens = fitted ?? Math.min(requested, MIN_ANTHROPIC_MAX_TOKENS)
+  body.max_tokens = fitted ?? requested
   const effort = canonicalEffort(options.model,options.reasoningEffort)
   if (effort !== undefined) {
     if (effort==='none') body.thinking={type:'disabled'}
@@ -777,19 +769,8 @@ function chatBodyForAnthropic(
   return body
 }
 
-/**
- * Thinking budget sent when thinking is on.
- *
- * `budget_tokens` is advisory on this gateway — a 512 budget still produced
- * 1117 thinking characters — so the value is not a control knob, only the
- * switch that accompanies `type: 'enabled'`. It is set to the same quarter of
- * the window the other surfaces reserve for output, which keeps it legal when a
- * gateway does enforce the `budget < max_tokens` relation.
- */
+/** Legacy binary thinking switch budget, capped below the actual output cap. */
 const ANTHROPIC_THINKING_BUDGET = 4_096
-
-/** Smallest `max_tokens` sent when the window leaves no room to reserve. */
-const MIN_ANTHROPIC_MAX_TOKENS = 1_024
 
 /**
  * Post one body and name whatever went wrong in transport.
