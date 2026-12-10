@@ -90,7 +90,7 @@ export interface OpenDesignAdapterOptions {
    * @param ref - reference of the account to resolve.
    * @returns the usable key, or undefined when that account has none stored.
    */
-  resolveApiKey: (ref: string, config?: OpenDesignConfig) => Promise<string | undefined>
+  resolveApiKey: (ref: string, config?: OpenDesignConfig, model?: string) => Promise<string | undefined>
   /**
    * Pin one account as the one subsequent requests should use.
    *
@@ -482,7 +482,7 @@ export class OpenDesignAdapter extends LlmAdapter {
     }
     let lastFailure: unknown
     for (const ref of candidates) {
-      const apiKey = await this.#apiKey(ref, config)
+      const apiKey = await this.#apiKey(ref, config, options.model)
       const response = await dispatch(options, config, apiKey, resolver, prepared)
       if (!response.ok) {
         lastFailure = classifyGatewayFailure(await readFailure(response))
@@ -518,8 +518,10 @@ export class OpenDesignAdapter extends LlmAdapter {
    * @throws LlmError - `MISSING_CREDENTIAL` when nothing resolved, or the
    * harness's `INVALID_CREDENTIAL` when the value cannot be a header value.
    */
-  async #apiKey(ref: string, config: OpenDesignConfig): Promise<string> {
-    const raw = await this.#options.resolveApiKey(ref, config)
+  async #apiKey(ref: string, config: OpenDesignConfig, model: string): Promise<string> {
+    const raw = ref === BROWSER_LOGIN_REF
+      ? await this.#options.resolveApiKey(ref, config, model)
+      : await this.#options.resolveApiKey(ref, config)
     if (raw === undefined) {
       throw new LlmError(
         `OpenDesign: no API key resolved for ${ref}; set it in the Models settings or the launching environment`,
