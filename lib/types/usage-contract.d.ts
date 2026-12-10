@@ -59,6 +59,8 @@ export interface UsageSnapshot {
     readonly error?: string;
     readonly errorKind?: 'auth' | 'permission' | 'network' | 'response' | 'identity';
     readonly note?: string;
+    /** Identifies a device reading without storing credentials. */
+    readonly deviceBinding?: string;
     /**
      * When the last read was *attempted*, ISO timestamp.
      *
