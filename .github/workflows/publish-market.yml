@@ -1,0 +1,113 @@
+name: Publish verified Git upgrades
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/publish-market.yml]
+  workflow_run:
+    workflows: [Subscription discovery candidate]
+    types: [completed]
+    branches: [main]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: independent-market-publication
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'code-new-bie/dsh-opendesign-go' && (github.event_name == 'push' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id || '48452143339' }}
+      REPO: code-new-bie/dsh-opendesign-go
+    steps:
+      - name: Verify successful main candidate run
+        id: verified
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$REPO/actions/runs/$RUN_ID" > "$RUNNER_TEMP/verified-run.json"
+          jq -e --arg repo "$REPO" '.conclusion=="success" and .event=="push" and .head_repository.full_name==$repo and .head_branch=="main" and .path==".github/workflows/candidate.yml" and (.head_sha|test("^[a-f0-9]{40}$"))' "$RUNNER_TEMP/verified-run.json"
+          echo "sha=$(jq -r .head_sha "$RUNNER_TEMP/verified-run.json")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.verified.outputs.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: dsh-opendesign-go-candidate
+          path: candidate-dist
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+      - name: Verify archive, fixed Git source and publish release plus native market index
+        env:
+          VERIFIED_SHA: ${{ steps.verified.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          archive="dsh-opendesign-go-$version.tgz"
+          (cd candidate-dist && sha256sum -c SHA256SUMS && test -f "$archive")
+          temp="$(mktemp -d)"
+          tar -xzf "candidate-dist/$archive" -C "$temp"
+          node -e 'const a=require("assert/strict"),p=require("./package.json"),q=require(process.argv[1]);a.equal(p.name,"dsh-opendesign-go");a.equal(q.name,p.name);a.equal(q.version,p.version);a.deepEqual(q.dsh,p.dsh);a.deepEqual(q.exports,p.exports)' "$temp/package/package.json"
+          diff -qr lib "$temp/package/lib"
+          git fetch origin main market
+          git merge-base --is-ancestor "$VERIFIED_SHA" origin/main
+          git worktree add --detach "$temp/market" origin/market
+          index="$temp/market/market.json"
+          commit="$(jq -r --arg v "$version" '.plugins[]|select(.name=="dsh-opendesign-go")|.versions[]|select(.version==$v)|.source.commit' "$index")"
+          if [[ -n "$commit" ]]; then
+            [[ "$commit" =~ ^[a-f0-9]{40}$ ]]
+            git fetch origin "$commit"
+            # Same version is immutable; existing builds are not silently replaced.
+            git diff --quiet "$commit" "$VERIFIED_SHA" -- package.json package-lock.json lib cordis.patch.yml dsh-plugin.naming.json
+          else
+            commit="$VERIFIED_SHA"
+            timestamp="$(git show -s --format=%ct "$commit")"
+            engine="$(node -p 'require("./package.json").engines.dsh')"
+            jq --arg v "$version" --arg c "$commit" --arg e "$engine" --argjson t "$timestamp" '(.plugins[]|select(.name=="dsh-opendesign-go")|.versions) |= ([{version:$v,publishTimestamp:$t,source:{type:"git",url:"https://github.com/code-new-bie/dsh-opendesign-go.git",commit:$c},engines:{dsh:$e}}]+.)' "$index" > "$temp/index.new"
+            mv "$temp/index.new" "$index"
+          fi
+          # Validate with DSH's real format-1 parser and install target builder.
+          npm install --prefix "$temp/validator" --ignore-scripts --no-audit --no-fund --no-save @deepseek-ai/dsh-plugin-market-index@0.2.2-rc.5
+          cat > "$temp/validator/check.mjs" <<'JS'
+          import {readFileSync} from 'node:fs'
+          import {parseMarketIndex,marketInstallTarget} from '@deepseek-ai/dsh-plugin-market-index'
+          import assert from 'node:assert/strict'
+          const [file,version,commit]=process.argv.slice(2)
+          const index=parseMarketIndex(JSON.parse(readFileSync(file,'utf8')),'https://raw.githubusercontent.com/code-new-bie/dsh-opendesign-go/market/market.json')
+          const row=index.plugins.find(p=>p.name==='dsh-opendesign-go')
+          const v=row.versions.find(v=>v.version===version)
+          assert.equal(marketInstallTarget(row.name,v).spec,'git+https://github.com/code-new-bie/dsh-opendesign-go.git#'+commit)
+          JS
+          node "$temp/validator/check.mjs" "$index" "$version" "$commit"
+          tag="v$version"
+          existing="$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)"
+          if [[ -z "$existing" ]]; then
+            git push origin "$commit:refs/tags/$tag"
+          else
+            [[ "$existing" == "$commit" ]]
+          fi
+          if gh release view "$tag" --repo "$REPO" --json isDraft,isPrerelease,assets > "$temp/release.json" 2>/dev/null; then
+            jq -e --arg a "$archive" '.isDraft==false and .isPrerelease==false and ([.assets[].name]|index($a)!=null and index("SHA256SUMS")!=null)' "$temp/release.json"
+          else
+            printf 'CI-verified build; real desktop acceptance is separate.\n\nInstall or update via the DSH plugin market index:\nhttps://raw.githubusercontent.com/code-new-bie/dsh-opendesign-go/market/market.json\n\nPinned Git spec: `git+https://github.com/code-new-bie/dsh-opendesign-go.git#%s`\n' "$commit" > "$temp/notes.md"
+            gh release create "$tag" "candidate-dist/$archive" candidate-dist/SHA256SUMS --repo "$REPO" --verify-tag --title "OpenDesign Go $tag" --notes-file "$temp/notes.md"
+          fi
+          cd "$temp/market"
+          if ! git diff --quiet -- market.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add market.json
+            git commit -m "market: publish verified $tag"
+            git push origin HEAD:refs/heads/market
+          fi
+          echo "Native market and Release ready: $tag ($commit)" >> "$GITHUB_STEP_SUMMARY"
