@@ -97,22 +97,30 @@ CI 有五个作业：Windows 与 Ubuntu 各跑 Node 24 和 22.19，加一个独�
 
 ## 安装
 
-本项目已独立开发。主分支包含对应的预编译产物。**不要使用同名 npm 包或上游仓库。**
+本项目独立发布，不使用同名 npm 包或上游仓库。
 
-直接在 DSH 插件管理器输入：
+**推荐：DSH 原生安装和升级**（DSH 0.2.2-rc.1+）。
+
+1. 在「插件 → 实验性插件」启用「自定义插件索引」（如果尚未启用）。
+2. 进入「发现 → 添加索引源」，粘贴：
+
+```text
+https://raw.githubusercontent.com/code-new-bie/dsh-opendesign-go/market/market.json
+```
+
+3. 搜索 OpenDesign Go，首次点「安装」，后续点「更新」。宿主自动选择固定 Git 提交，使用原生升级和恢复流程。
+
+**备用：直接在线安装**
 
 ```text
 github:code-new-bie/dsh-opendesign-go
 ```
 
-上述地址安装默认分支，不保证宿主将安装来源保存为固定提交。如果需要 DSH 原生一键升级，请选择下面的固定提交方案。
+此入口从默认分支安装，不保证 DSH 将来源记录为固定提交。已安装时不要重复点击安装：先在发现页检查是否可原生更新；浮动 Git 来源等不符合宿主更新条件的情况，备份后需迁移一次到市场安装。
 
-- 需要固定版本与原生升级时（DSH 0.2.2-rc.1 及以上）：复制 [正式发布](https://github.com/code-new-bie/dsh-opendesign-go/releases) 的说明中完整的 `git+https://github.com/code-new-bie/dsh-opendesign-go.git#<40位提交>` 到 DSH 插件管理器。该提交含经 CI 构建的 lib，支持宿主原生 Git 升级。
-- 旧 DSH：下载发布中的 TGZ 和 SHA256SUMS，校验后通过 DSH 插件管理器安装本地包。
-- 已安装同名包的用户先备份 Profile，按 [安装与迁移指南](docs/install-upgrade.md) 处理，切勿直接覆盖或卸载运行中的插件。
-- 尚无公开 Release 时使用 [Actions 成功构建的候选 TGZ](https://github.com/code-new-bie/dsh-opendesign-go/actions)。不要把候选包当作稳定发布。
-
-桌面端使用其自带插件管理器。非桌面端可将上述仓库地址、发布中的固定 Git spec 或绝对 TGZ 路径交给 `dsh plugin --profile web add`，目标 Profile 按实际情况替换。
+- [GitHub Releases](https://github.com/code-new-bie/dsh-opendesign-go/releases) 提供版本、固定 Git spec、TGZ 及 SHA256SUMS。
+- [安装与升级指南](docs/install-upgrade.md) 说明迁移、校验和安全边界。
+- 桌面使用自带插件管理器，不要使用全局 npm 覆盖安装。
 
 ## 配置
 
