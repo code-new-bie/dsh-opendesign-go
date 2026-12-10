@@ -31,7 +31,7 @@
 | `requestTimeoutMs` | number | `1800000` | 单次请求总超时，覆盖建连到流式结束 |
 | `streamIdleTimeoutMs` | number | `300000` | 流式读取空闲超时的声明值。当前实现只按 `requestTimeoutMs` 判定超时，此字段暂未参与判定 |
 
-`protocol` 为全局协议选择，具体模型兼容性由网关决定（不是逐模型自动匹配）：
+`protocol` 为全局默认协议。v0.1.37 起可在模型参数中覆盖 `protocol`（`chat`、`responses`、`anthropic`、`auto`）；省略即继承全局，`auto` 仅采用网关明确声明的 `preferred_protocol`，否则继承全局。不按模型名猜测、不探测、不自动跨协议重发。
 
 - `chat`（默认）的思考增量是模型自己的完整思维链（`reasoning_content`）。插件把它渲染成思考块，所以这是唯一不损失信息的选项。
 - `anthropic` 使用 `/messages`，对应 Anthropic Messages 格式。
@@ -160,7 +160,7 @@
 
 各缓存都会在读取时逐字段校验：格式不对就当作「没有数据」，绝不编造数字。
 
-宿主写回需取得 profile 写锁。额度、目录、诊断和版本快照写入失败按 3 秒 / 12 秒 / 30 秒退避重试。本地用量报告按周期发布。`refreshNonce` 是刷新请求而非凭据：`quota:`、`coverage:`、`models:`、`version:` 分别触发相应操作。版本检查正常每 30 分钟执行，失败后 60 秒重试。
+宿主写回需取得 profile 写锁。额度、目录、诊断和版本快照写入失败按 3 秒 / 12 秒 / 30 秒退避重试。本地用量报告按周期发布。`refreshNonce` 是刷新请求而非凭据：`quota:`、`coverage:`、`models:`、`version:` 分别触发相应操作。版本检查正常每 30 分钟执行，失败后 60 秒重试。升级后保留同仓库的上次检查结果作为参考，不把旧结果当成本次查询。高级页可复制脱敏诊断。
 
 因此 `diagnosticsJson` 可能比当前安装的版本旧。设置页的「声明模型」以页面自带目录为准，对不上时会额外说明缓存里的数字，读数时别把缓存当现状。
 
