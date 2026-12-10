@@ -285,17 +285,22 @@ describe('snapshotOf', () => {
 })
 
 describe('fork update isolation', () => {
-  it('only accepts a stable release with a tarball and queries the fork', async () => {
-    const { fetchForkRelease, FORK_LATEST_RELEASE_URL } = await import('../src/update-check.ts')
+  it('only accepts an exact packaged fork release and lightweight commit tag', async () => {
+    const { fetchForkInstallRelease, parseForkRelease, FORK_LATEST_RELEASE_URL, FORK_RELEASES_URL } = await import('../src/update-check.ts')
+    const commit = 'a'.repeat(40)
+    const version = '0.1.31'
+    const tag = 'v'+version
+    const asset = (name: string) => ({name, browser_download_url: FORK_RELEASES_URL+'/download/'+tag+'/'+name, state:'uploaded', size:100})
+    const raw = {draft:false,prerelease:false,tag_name:tag,assets:[asset('dsh-opendesign-go-'+version+'.tgz'),asset('SHA256SUMS')]}
     const calls: string[] = []
-    const response = (async (url: string) => {
+    const response = (async (url:string) => {
       calls.push(url)
-      return { ok: true, json: async () => ({ draft: false, prerelease: false, tag_name: 'v0.1.25', assets: [{ name: 'dsh-opendesign-go-0.1.25.tgz' }] }) }
+      return {ok:true,json:async()=>url===FORK_LATEST_RELEASE_URL?raw:{ref:'refs/tags/'+tag,object:{type:'commit',sha:commit}}}
     }) as unknown as typeof fetch
-    expect(await fetchForkRelease(response)).toBe('0.1.25')
-    expect(calls).toEqual([FORK_LATEST_RELEASE_URL])
-    expect(calls[0]).toContain('code-new-bie/dsh-opendesign-go')
-    expect(await fetchForkRelease(respondWith({ draft: false, prerelease: false, tag_name: 'v0.1.25', assets: [] }))).toBeUndefined()
+    expect(await fetchForkInstallRelease(response)).toEqual({version,commit,spec:'git+https://github.com/code-new-bie/dsh-opendesign-go.git#'+commit,archive:raw.assets[0]?.browser_download_url})
+    expect(calls).toEqual([FORK_LATEST_RELEASE_URL,'https://api.github.com/repos/code-new-bie/dsh-opendesign-go/git/ref/tags/'+tag])
+    for(const invalid of [{...raw,draft:true},{...raw,prerelease:true},{...raw,tag_name:'main'},{...raw,assets:[]},{...raw,assets:[asset('wrong.tgz'),asset('SHA256SUMS')]}]) expect(parseForkRelease(invalid,commit)).toBeUndefined()
+    expect(parseForkRelease(raw,'main')).toBeUndefined()
   })
   it('does not reuse upstream update caches', async () => {
     const { forkSnapshotOf, parseForkVersionLine, forkVersionStateOf } = await import('../src/update-check.ts')

@@ -46,6 +46,7 @@ interface UpdateResult {
     readonly to: string;
     readonly step: 'check' | 'remove' | 'install' | 'enable' | 'restore';
     readonly result: ChangeResult;
+    readonly restore?: ChangeResult;
 }
 /** The fields of `PluginChangeResult` this page reads. */
 interface ChangeResult {
@@ -88,7 +89,7 @@ export declare function updateBundleOutcome(update: UpdateResult): UpdateOutcome
  * @param ctx - client root context that has already been granted `remote`.
  * @returns the executors, a stage reader, and a promise settling when injected.
  */
-export declare function updateCommands(ctx: ClientContext): {
+export declare function updateCommands(ctx: ClientContext, fetchImpl?: typeof fetch): {
     updateFromNpm: RunUpdate;
     installFromGithub: RunUpdate;
     state: UpdateChannelState;

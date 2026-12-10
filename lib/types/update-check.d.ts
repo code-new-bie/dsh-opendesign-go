@@ -15,6 +15,9 @@
  */
 /** Package name, as the registry, GitHub and the profile all spell it. */
 export declare const PACKAGE_NAME = "dsh-opendesign-go";
+export declare const FORK_REPOSITORY = "code-new-bie/dsh-opendesign-go";
+export declare const FORK_RELEASES_URL = "https://github.com/code-new-bie/dsh-opendesign-go/releases";
+export declare const FORK_LATEST_RELEASE_URL = "https://api.github.com/repos/code-new-bie/dsh-opendesign-go/releases/latest";
 /** Registry document this plugin reads its own latest version from. */
 export declare const REGISTRY_LATEST_URL = "https://registry.npmjs.org/dsh-opendesign-go/latest";
 /**
@@ -24,7 +27,7 @@ export declare const REGISTRY_LATEST_URL = "https://registry.npmjs.org/dsh-opend
  * release and no GitHub Release, so the releases endpoint answers 404 while the
  * tags endpoint carries the whole history.
  */
-export declare const GITHUB_TAGS_URL = "https://api.github.com/repos/EliteOtaku/dsh-opendesign-go/tags?per_page=30";
+export declare const GITHUB_TAGS_URL = "https://api.github.com/repos/code-new-bie/dsh-opendesign-go/tags?per_page=30";
 /** One release found on the registry. */
 export interface LatestRelease {
     /** Version string as published. */
@@ -146,3 +149,18 @@ export declare function versionStateOf(line: VersionLine): VersionState;
  * @returns the JSON payload for the cache field.
  */
 export declare function snapshotOf(release: LatestRelease | undefined, tag: string | undefined, now?: Date, current?: string): string;
+export interface ForkRelease {
+    readonly version: string;
+    readonly commit: string;
+    readonly spec: string;
+    readonly archive: string;
+}
+export declare function forkGitSpec(commit: string): string | undefined;
+/** Reject unbuilt tags, wrong assets, prereleases, arbitrary URLs and floating refs. */
+export declare function parseForkRelease(raw: unknown, commit: string): ForkRelease | undefined;
+export declare function fetchForkInstallRelease(fetchImpl?: typeof fetch): Promise<ForkRelease | undefined>;
+export declare function fetchForkRelease(fetchImpl?: typeof fetch): Promise<string | undefined>;
+export declare function forkSnapshotOf(tag: string | undefined, now?: Date): string;
+/** Reject upstream and legacy snapshots rather than advertising their updates. */
+export declare function parseForkVersionLine(raw: string | undefined): VersionLine;
+export declare function forkVersionStateOf(line: VersionLine): VersionState;

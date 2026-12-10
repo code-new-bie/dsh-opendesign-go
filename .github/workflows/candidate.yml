@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       draft_release:
-        description: Create an unpublished GitHub prerelease draft after all checks
+        description: Create an unpublished independent distribution release after all checks
         required: false
         default: false
         type: boolean
@@ -42,6 +42,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - name: Verify committed distribution before rebuilding
+        if: runner.os == 'Linux' && (github.ref == 'refs/heads/main' || github.event_name == 'pull_request')
+        run: npm run check:dist
       - run: npm run compile
       - run: npm run test:ci
       - if: runner.os == 'Linux'
@@ -65,17 +68,19 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
       - uses: actions/download-artifact@v4
         with:
           name: dsh-opendesign-go-candidate
           path: candidate-dist
-      - name: Verify archive and create unpublished draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-        working-directory: candidate-dist
+      - name: Verify package and publish immutable Git distribution tag
+        id: distribution
         shell: bash
         run: |
           set -euo pipefail
+          cd candidate-dist
           sha256sum -c SHA256SUMS
           shopt -s nullglob
           archives=(dsh-opendesign-go-*.tgz)
@@ -84,7 +89,42 @@ jobs:
           version="${archive#dsh-opendesign-go-}"
           version="${version%.tgz}"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          gh release create "v$version" "$archive" SHA256SUMS \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --draft --prerelease --title "OpenDesign Go v$version candidate" \
-            --notes "Automated candidate: Linux and Windows CI passed. Real subscription and desktop acceptance must be reviewed before publishing."
+          temp="$(mktemp -d)"
+          tar -xzf "$archive" -C "$temp"
+          cd ..
+          node -e 'const fs=require("fs"),assert=require("assert/strict"),p=require("./package.json"),packed=JSON.parse(fs.readFileSync(process.argv[1]));assert.equal(p.name,"dsh-opendesign-go");assert.equal(packed.name,p.name);assert.equal(packed.version,p.version);assert.deepEqual(packed.dsh,p.dsh);assert.deepEqual(packed.exports,p.exports);assert.equal(p.version,process.argv[2]);assert.equal(JSON.parse(fs.readFileSync(process.argv[3])).version,p.version)' "$temp/package/package.json" "$version" "$temp/package/lib/build-info.json"
+          # The source commit is already tested. Copy exactly the packed lib,
+          # not the historical checked-in generated files.
+          rm -rf lib
+          cp -R "$temp/package/lib" lib
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f -A lib
+          git commit --allow-empty -m "dist: v$version from $GITHUB_SHA"
+          commit="$(git rev-parse HEAD)"
+          tag="v$version"
+          existing="$(git ls-remote --tags origin "refs/tags/$tag" | cut -f1)"
+          if [[ -n "$existing" ]]; then
+            git fetch --no-tags --depth=2 origin "refs/tags/$tag"
+            # Retrying after a failed Release API call is safe only for the same
+            # tested source and identical generated tree. Never force-push a tag.
+            [[ "$(git rev-parse "$existing^1")" == "$GITHUB_SHA" ]]
+            [[ "$(git rev-parse "$existing^{tree}")" == "$(git rev-parse "$commit^{tree}")" ]]
+            commit="$existing"
+          else
+            git push origin "$commit:refs/tags/$tag"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: Create unpublished release with both installation methods
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.distribution.outputs.version }}
+          COMMIT: ${{ steps.distribution.outputs.commit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'CI-verified package; actual desktop acceptance remains separate.\n\nGit install (DSH 0.2.2-rc.1+ supports native Git updates):\n\n```text\ngit+https://github.com/code-new-bie/dsh-opendesign-go.git#%s\n```\n\nFor older hosts download the TGZ and SHA256SUMS. See docs/install-upgrade.md.\n' "$COMMIT" > release-notes.md
+          gh release create "v$VERSION" "candidate-dist/dsh-opendesign-go-$VERSION.tgz" candidate-dist/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$COMMIT" --verify-tag --draft \
+            --title "OpenDesign Go v$VERSION" --notes-file release-notes.md

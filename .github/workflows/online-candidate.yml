@@ -1,0 +1,92 @@
+name: Online candidate distribution
+
+on:
+  push:
+    branches: [feat/install-upgrade]
+    paths: [.github/workflows/online-candidate.yml]
+  workflow_dispatch:
+    inputs:
+      candidate_run:
+        description: Successful candidate workflow push run ID
+        required: true
+        default: '48325501404'
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: online-candidate-distribution
+  cancel-in-progress: false
+
+jobs:
+  distribute:
+    if: github.repository == 'code-new-bie/dsh-opendesign-go' && github.ref == 'refs/heads/feat/install-upgrade'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.candidate_run || '48325501404' }}
+    steps:
+      - name: Verify successful candidate build and resolve source
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > run.json
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .conclusion == "success" and .event == "push" and
+            .path == ".github/workflows/candidate.yml" and
+            .head_repository.full_name == $repo and
+            .head_branch == "feat/install-upgrade" and
+            (.head_sha | test("^[a-f0-9]{40}$"))
+          ' run.json
+          echo "sha=$(jq -r .head_sha run.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          fetch-depth: 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: dsh-opendesign-go-candidate
+          path: candidate-dist
+          github-token: ${{ github.token }}
+          run-id: ${{ env.RUN_ID }}
+      - name: Create immutable-by-policy online candidate branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd candidate-dist
+          sha256sum -c SHA256SUMS
+          shopt -s nullglob
+          archives=(dsh-opendesign-go-*.tgz)
+          [[ ${#archives[@]} -eq 1 ]]
+          archive="${archives[0]}"
+          version="${archive#dsh-opendesign-go-}"
+          version="${version%.tgz}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          temp="$(mktemp -d)"
+          tar -xzf "$archive" -C "$temp"
+          cd ..
+          node -e 'const fs=require("fs"),a=require("assert/strict"),p=require("./package.json"),q=JSON.parse(fs.readFileSync(process.argv[1]));a.equal(p.name,"dsh-opendesign-go");a.equal(q.name,p.name);a.equal(q.version,p.version);a.equal(p.version,process.argv[2]);a.deepEqual(q.exports,p.exports);a.deepEqual(q.dsh,p.dsh);a.equal(JSON.parse(fs.readFileSync(process.argv[3])).version,p.version)' "$temp/package/package.json" "$version" "$temp/package/lib/build-info.json"
+          rm -rf lib
+          cp -R "$temp/package/lib" lib
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f -A lib
+          git commit --allow-empty -m "dist: candidate v$version from run $RUN_ID"
+          commit="$(git rev-parse HEAD)"
+          ref="refs/heads/dist/candidate-v$version"
+          existing="$(git ls-remote --heads origin "$ref" | cut -f1)"
+          if [[ -n "$existing" ]]; then
+            git fetch --no-tags --depth=2 origin "$ref"
+            [[ "$(git rev-parse "$existing^1")" == "$(git rev-parse "$commit^1")" ]]
+            [[ "$(git rev-parse "$existing^{tree}")" == "$(git rev-parse "$commit^{tree}")" ]]
+            commit="$existing"
+          else
+            git push origin "$commit:$ref"
+          fi
+          printf '## Online candidate v%s\n\n`git+https://github.com/code-new-bie/dsh-opendesign-go.git#%s`\n\nVerified CI artifact. Not a stable Release.\n' "$version" "$commit" >> "$GITHUB_STEP_SUMMARY"
+          echo "Install: git+https://github.com/code-new-bie/dsh-opendesign-go.git#$commit"

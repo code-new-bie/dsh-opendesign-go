@@ -99,6 +99,9 @@ export interface LiveConfig {
     readonly enabledModelsJson: {
         get(): string;
     };
+    readonly verifiedModelsJson?: {
+        get(): string;
+    };
     /** Per-tier monthly cap overrides. */
     readonly planOverrides: {
         get(): string;
