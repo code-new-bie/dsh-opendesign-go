@@ -25,6 +25,10 @@ import { updateCommands } from './update-controller.ts'
 import { OpenDesignSection } from './Section.tsx'
 import type { OpenDesignSectionInjected } from './Section.tsx'
 import { ComposerUsagePill } from './UsagePill.tsx'
+import BROWSER_REMOTE from '../browser-remote.ts'
+import { browserStatusSchema } from '../browser-login-contract.ts'
+import type { BrowserLoginCaller } from '../browser-login-contract.ts'
+import type { TypertClientRemote } from '@deepseek-ai/dsh-typert-protocol'
 import type { ComposerUsageInjected } from './UsagePill.tsx'
 
 /**
@@ -61,6 +65,18 @@ export function apply(ctx: ClientContext): void {
   // publishes for its own plugin manager. It is injected on its own so a Host
   // without it loses the update buttons, not the page.
   const updates = updateCommands(ctx)
+  const remote = ctx.remote as unknown as TypertClientRemote & { $mount(info: typeof BROWSER_REMOTE): Promise<() => void> }
+  ctx.effect(async () => {
+    try { return await remote.$mount(BROWSER_REMOTE) }
+    catch { console.warn('llm-opendesign-go: optional browser login RPC unavailable'); return () => {} }
+  })
+  const browserLogin: BrowserLoginCaller = async action => {
+    const operation = BROWSER_REMOTE.methods[`openDesignGoLogin/${action}`]
+    if (!operation) throw new Error('Unknown browser login action')
+    const response = await operation.invoke(remote, operation.input({ strict: true }).create().parse({}))
+    if (!('ok' in response) || !response.ok) throw new Error('Browser login RPC unavailable')
+    return browserStatusSchema.parse(response.value)
+  }
   // The settings transport is mounted by the shell's settings plugin, whose
   // activation order relative to this one is not constrained. Reading
   // `configForms` eagerly can bind the form to a fiber that never receives the
@@ -72,6 +88,7 @@ export function apply(ctx: ClientContext): void {
       form,
       execute: commands.execute,
       channelState: commands.state,
+      browserLogin,
       updateFromNpm: updates.updateFromNpm,
       installFromGithub: updates.installFromGithub,
       updateState: updates.state,

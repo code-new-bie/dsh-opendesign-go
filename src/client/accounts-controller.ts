@@ -22,6 +22,7 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only: pulls the client Remote Context merge (ctx.remote).
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { AccountCommand, AccountCommandResult } from '../account-command.ts'
+import { BROWSER_LOGIN_REF } from '../browser-account.ts'
 import { PROFILE_ENTRY_ID } from '../config-contract.ts'
 
 /** Executes one command on the host. */
@@ -155,6 +156,7 @@ export function accountCommands(ctx: ClientContext): {
 
   const execute: ExecuteAccountCommand = async (command) => {
     if (credentials === undefined || settings === undefined) return 'unknown'
+    if ('ref' in command && command.ref === BROWSER_LOGIN_REF) return 'rejected'
 
     // Read the list fresh from the document rather than from a cached copy, so
     // a concurrent edit from another surface is never clobbered.

@@ -40,6 +40,7 @@ import type {
 } from '@deepseek-ai/dsh-llm'
 import { catalogRowsOf, isImageModel, parseCatalog } from './catalog.ts'
 import { permitsModel, strictEntitlements } from './entitlement.ts'
+import { BROWSER_LOGIN_REF, browserAccount, deviceWorkspaceHeader } from './browser-account.ts'
 import { DEFAULT_REASONING_EFFORT, REASONING_EFFORTS, paramsOf } from './model-params.ts'
 import type { GatewayModelMetadata, ModelParamOverride, ModelParams } from './model-params.ts'
 import { estimatePromptTokens, fitMaxTokens, reservedOutputTokens, usableInputTokens } from './output-budget.ts'
@@ -89,7 +90,7 @@ export interface OpenDesignAdapterOptions {
    * @param ref - reference of the account to resolve.
    * @returns the usable key, or undefined when that account has none stored.
    */
-  resolveApiKey: (ref: string) => Promise<string | undefined>
+  resolveApiKey: (ref: string, config?: OpenDesignConfig, model?: string) => Promise<string | undefined>
   /**
    * Pin one account as the one subsequent requests should use.
    *
@@ -440,7 +441,7 @@ export class OpenDesignAdapter extends LlmAdapter {
     if (!permitsModel(config, options.model)) {
       throw new LlmError(`OpenDesign: ${options.model} 未通过当前工作空间的确认名单与实时目录校验`, GATEWAY_CODES.invalidRequest)
     }
-    const candidates = config.autoSwitch && !strictEntitlements(config) ? accountsOf(config).map((account) => account.apiKeyEnv) : [config.apiKeyEnv]
+    const candidates = config.autoSwitch && !strictEntitlements(config) && !browserAccount(config) ? accountsOf(config).map((account) => account.apiKeyEnv).filter(ref => ref !== BROWSER_LOGIN_REF) : [config.apiKeyEnv]
     // A model the catalog marked as image-generating answers with a picture and
     // no text, so it cannot be the route of a conversation turn. It is served by
     // the generation tool instead (see `image-tool.ts`), and this branch says so
@@ -481,7 +482,7 @@ export class OpenDesignAdapter extends LlmAdapter {
     }
     let lastFailure: unknown
     for (const ref of candidates) {
-      const apiKey = await this.#apiKey(ref)
+      const apiKey = await this.#apiKey(ref, config, options.model)
       const response = await dispatch(options, config, apiKey, resolver, prepared)
       if (!response.ok) {
         lastFailure = classifyGatewayFailure(await readFailure(response))
@@ -517,8 +518,10 @@ export class OpenDesignAdapter extends LlmAdapter {
    * @throws LlmError - `MISSING_CREDENTIAL` when nothing resolved, or the
    * harness's `INVALID_CREDENTIAL` when the value cannot be a header value.
    */
-  async #apiKey(ref: string): Promise<string> {
-    const raw = await this.#options.resolveApiKey(ref)
+  async #apiKey(ref: string, config: OpenDesignConfig, model: string): Promise<string> {
+    const raw = ref === BROWSER_LOGIN_REF
+      ? await this.#options.resolveApiKey(ref, config, model)
+      : await this.#options.resolveApiKey(ref, config)
     if (raw === undefined) {
       throw new LlmError(
         `OpenDesign: no API key resolved for ${ref}; set it in the Models settings or the launching environment`,
@@ -566,6 +569,7 @@ async function dispatch(
   const anthropic = config.protocol === 'anthropic'
   const header: Record<string, string> = {
     ...attributionHeaders(),
+    ...deviceWorkspaceHeader(config),
     // Anthropic Messages authenticates with its own header rather than a bearer
     // token, and refuses the request outright when `anthropic-version` is
     // absent (400, measured). Both facts are wire requirements, not preferences.
@@ -808,6 +812,7 @@ async function send(
   try {
     return await fetch(url, {
       method: 'POST',
+      redirect: 'error',
       headers: header,
       body: JSON.stringify(body),
       ...(signal === undefined ? {} : { signal }),

@@ -3,6 +3,8 @@ import type { OpenDesignConfig } from './config-contract.ts'
 import type { PlanTier } from './plans.ts'
 import { isPublishedTier, publishedModelsOf } from './subscription-models.ts'
 import { catalogForConfig } from './catalog.ts'
+import { browserAccount, BROWSER_LOGIN_REF } from './browser-account.ts'
+import { coverageOf } from './model-coverage.ts'
 
 /** An operator-confirmed console model list, not a server-issued entitlement. */
 export interface ConfirmedModels {
@@ -33,8 +35,8 @@ export function makePlanConfirmation(config: OpenDesignConfig, tier: PlanTier, n
 }
 
 /** An empty field is deliberately unfiltered. A nonempty malformed/stale field fails closed. */
-export function strictEntitlements(config: Pick<OpenDesignConfig, 'verifiedModelsJson'>): boolean {
-  return (config.verifiedModelsJson ?? '').trim() !== ''
+export function strictEntitlements(config: Pick<OpenDesignConfig, 'verifiedModelsJson'> & Partial<Pick<OpenDesignConfig, 'apiKeyEnv'>>): boolean {
+  return config.apiKeyEnv === BROWSER_LOGIN_REF || (config.verifiedModelsJson ?? '').trim() !== ''
 }
 
 export function confirmedModels(config: OpenDesignConfig): ConfirmedModels | undefined {
@@ -74,6 +76,10 @@ export function makeConfirmation(config: OpenDesignConfig, ids: readonly string[
 
 /** Strict mode requires both the confirmed workspace list and a successful current directory. */
 export function permitsModel(config: OpenDesignConfig, id: string): boolean {
+  if (browserAccount(config)) {
+    const catalog = catalogForConfig(config)
+    return catalog?.source === 'gateway' && catalog.accountRef === BROWSER_LOGIN_REF && catalog.ids.includes(id) && coverageOf(catalog.coverage,id) === 'included'
+  }
   if (!strictEntitlements(config)) return true
   const confirmed = confirmedModels(config)
   const catalog = catalogForConfig(config)

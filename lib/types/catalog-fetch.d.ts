@@ -46,6 +46,6 @@ export type GatewayCatalogResult = {
     readonly reason: 'auth' | 'http' | 'invalid' | 'network';
     readonly status?: number;
 };
-export declare function readGatewayModels(baseURL: string, apiKey: string, fetchImpl?: typeof fetch, timeoutMs?: number): Promise<GatewayCatalogResult>;
+export declare function readGatewayModels(baseURL: string, apiKey: string, fetchImpl?: typeof fetch, timeoutMs?: number, workspaceId?: string): Promise<GatewayCatalogResult>;
 /** Compatibility wrapper for callers that only need the model list. */
 export declare function fetchGatewayModels(baseURL: string, apiKey: string, fetchImpl?: typeof fetch, timeoutMs?: number): Promise<GatewayModelEntry[] | undefined>;

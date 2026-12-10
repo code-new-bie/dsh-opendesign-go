@@ -28,7 +28,7 @@ export interface OpenDesignAdapterOptions {
      * @param ref - reference of the account to resolve.
      * @returns the usable key, or undefined when that account has none stored.
      */
-    resolveApiKey: (ref: string) => Promise<string | undefined>;
+    resolveApiKey: (ref: string, config?: OpenDesignConfig, model?: string) => Promise<string | undefined>;
     /**
      * Pin one account as the one subsequent requests should use.
      *

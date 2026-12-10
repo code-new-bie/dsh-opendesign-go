@@ -32,6 +32,8 @@ import {
 import { usableInputTokens } from '../output-budget.ts'
 import { subscriptionModelOf } from '../subscription-models.ts'
 import { permitsModel, strictEntitlements } from '../entitlement.ts'
+import { browserAccount } from '../browser-account.ts'
+import { coverageOf } from '../model-coverage.ts'
 import { Button, Card, Field, Input, Switch, cx } from './ui/primitives.tsx'
 import styles from './ModelsCard.module.css'
 
@@ -78,14 +80,15 @@ export function ModelsCard({ form, config, editable }: {
   const [filter, setFilter] = useState<'all' | 'coding' | 'other' | 'image'>('all')
   const [showBlocked, setShowBlocked] = useState(false)
   const strictMode = config !== undefined && strictEntitlements(config)
+  const livePolicy = config !== undefined && browserAccount(config)
   const allowedRows = rows.filter(row => config !== undefined && permitsModel(config, row.id))
   const shownRows = rows.filter(row => {
     if (strictMode && !showBlocked && !allowedRows.includes(row)) return false
     const needle = query.trim().toLowerCase()
     if (needle && !`${row.name} ${row.id}`.toLowerCase().includes(needle)) return false
     if (filter === 'image') return row.imageGeneration === true
-    if (filter === 'coding') return subscriptionModelOf(row.id).kind === 'coding'
-    if (filter === 'other') return row.imageGeneration !== true && subscriptionModelOf(row.id).kind !== 'coding'
+    if (filter === 'coding') return livePolicy ? coverageOf(catalog?.coverage,row.id) === 'included' : subscriptionModelOf(row.id).kind === 'coding'
+    if (filter === 'other') return row.imageGeneration !== true && (livePolicy ? coverageOf(catalog?.coverage,row.id) !== 'included' : subscriptionModelOf(row.id).kind !== 'coding')
     return true
   })
   const [editing, setEditing] = useState<string | undefined>(undefined)
@@ -219,6 +222,8 @@ export function ModelsCard({ form, config, editable }: {
           const strict = config !== undefined && strictEntitlements(config)
           const on = permitted && isModelEnabled(model.id, enabled)
           const billing = subscriptionModelOf(model.id)
+          const actualCoverage = coverageOf(catalog?.coverage, model.id)
+          const cachedCoverage = catalog?.error !== undefined || catalog?.coverage?.retryIds?.includes(model.id) === true
           return (
             <div key={model.id} className={cx(styles.model, !on && styles.modelOff)}>
               <div className={styles.modelTop}>
@@ -229,8 +234,8 @@ export function ModelsCard({ form, config, editable }: {
                     <span className={styles.modelId}>{model.id}</span>
                     {model.metadata?.cost !== undefined && <span className={styles.modelId}>网关成本等级：{model.metadata.cost}（非套餐倍率）</span>}
                     {model.imageGeneration !== true && model.metadata?.contextWindow !== undefined && <span className={styles.modelId}>网关声明：上下文 {tokens(model.metadata.contextWindow)}{model.metadata.contextBudget !== undefined ? ` · 输入预算 ${tokens(model.metadata.contextBudget)}` : ''}{model.metadata.maxTokens !== undefined ? ` · 输出预算 ${tokens(model.metadata.maxTokens)}` : ''}</span>}
-                    {strict && <span className={styles.modelId}>{permitted ? '已确认 · 允许调用' : '未通过确认 · 阻止调用'}</span>}
-                    <span className={styles.modelId}>{billing.kind === 'coding' ? `Coding Plan 常规倍率 ${billing.multiplier}×（参考）` : billing.kind === 'flagship' || billing.kind === 'media' ? `${billing.kind === 'media' ? '媒体模型' : '旗舰模型'} · Go ${billing.minimumTier === 'plus' ? 'Plus' : 'Pro'} 起` : '官网归属待核验'}</span>
+                    {strict && <span className={styles.modelId}>{livePolicy ? actualCoverage === 'included' ? cachedCoverage ? '套餐覆盖 · 有效缓存' : '套餐覆盖 · 已核验' : actualCoverage === 'not-included' ? '非套餐覆盖 · 已拦截' : '权益未核实 · 已拦截' : permitted ? '已确认 · 允许调用' : '未通过确认 · 阻止调用'}</span>}
+                    <span className={styles.modelId}>{billing.kind === 'coding' ? `官网参考 · Coding Plan 常规倍率 ${billing.multiplier}×（参考）` : billing.kind === 'flagship' || billing.kind === 'media' ? `${billing.kind === 'media' ? '媒体模型' : '旗舰模型'} · Go ${billing.minimumTier === 'plus' ? 'Plus' : 'Pro'} 起` : '官网归属待核验'}</span>
                   </div>
                 </div>
                 {/* A generation model has no context window, no max_tokens and
