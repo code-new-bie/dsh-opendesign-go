@@ -134,7 +134,7 @@ export function ModelsCard({ form, config, editable }: {
    * Numeric overrides remain available for the first native profile import.
    */
   const clearLegacyProtocols = ():void => {
-    const next=Object.fromEntries(Object.entries(overrides).map(([id,{protocol:_protocol,...rest}])=>[id,rest]).filter(([,rest])=>Object.keys(rest).length>0))
+    const next=Object.fromEntries(Object.entries(overrides).map(([id,{protocol:_protocol,...rest}])=>[id,rest] as const).filter(([,rest])=>Object.keys(rest).length>0))
     void form.set('modelParamsJson',JSON.stringify(next)).then(ok=>{
       if(ok===false)setError('宿主拒绝了协议迁移')
       else setNotice('旧逐模型协议已清除；首次配置使用厂商协议')
