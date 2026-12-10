@@ -155,7 +155,7 @@ export function AccountsCard({ form, config, editable, execute, channelState }: 
   return (
     <Card
       title="账号"
-      description="每个账号是一份独立的 OpenDesign 订阅。同一工作空间内的多个 Key 共享同一份额度，因此多账号的意义是「多买几份 Go」，而不是「一个订阅拆成几把钥匙」。"
+      description="账号按工作空间使用套餐。多个 Key 不代表多份订阅。"
       actions={(
         <span className={styles.accountEnv}>
           {accounts.length} 个 · 当前 {accounts[0]?.name || accounts[0]?.apiKeyEnv || '未配置'}
@@ -169,7 +169,7 @@ export function AccountsCard({ form, config, editable, execute, channelState }: 
               <div className={styles.accountMain}>
                 <div className={styles.accountText}>
                   <span className={styles.accountName}>{account.apiKeyEnv === BROWSER_LOGIN_REF ? '浏览器授权账号' : account.name || account.apiKeyEnv}</span>
-                  <span className={styles.accountEnv}>{account.apiKeyEnv}</span>
+                  <span className={styles.accountEnv}>{account.apiKeyEnv === BROWSER_LOGIN_REF ? "设备授权" : account.apiKeyEnv}</span>
                 </div>
                 {index === 0 && <Badge tone="ok">当前</Badge>}
               </div>
@@ -234,7 +234,7 @@ export function AccountsCard({ form, config, editable, execute, channelState }: 
       ) : (
         <div>
           <Button disabled={!editable || atCap} onClick={() => { setAdding(true); setNotice(undefined) }}>
-            添加账号
+            添加 API Key
           </Button>
           {atCap && <p className={styles.cap}>已达 {MAX_ACCOUNTS} 个账号上限</p>}
         </div>
