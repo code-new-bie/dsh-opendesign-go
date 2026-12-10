@@ -24,7 +24,7 @@ import {
   parseEnabledModels,
   parseModelParams,
 } from '../model-params.ts'
-import { subscriptionModelOf } from '../subscription-models.ts'
+import { MODEL_CREDITS_URL, PLAN_CATALOG_DATE, subscriptionModelOf } from '../subscription-models.ts'
 import { eligibleNativeModels } from '../provider-profile.ts'
 import { strictEntitlements } from '../entitlement.ts'
 import { browserAccount } from '../browser-account.ts'
@@ -150,6 +150,7 @@ export function ModelsCard({ form, config, editable }: {
       description={catalog === undefined ? (mismatched ? '账号已切换，请刷新目录。' : '尚未获取模型目录。') : catalog.error ?? '启用的模型同步到 DSH 原生厂商。规格仅供参考，实际参数由 DSH 管理。'}
     >
       {Object.values(overrides).some(row=>row.protocol!==undefined)&&<div className={styles.editorFoot}><span className={styles.hint}>旧版本逐模型协议可能与原生单厂商协议冲突。</span><Button disabled={!editable} onClick={clearLegacyProtocols}>清除旧逐模型协议</Button></div>}
+      <p className={styles.hint}>倍率仅适用于 Coding Plan 额度，实际扣费以账户为准。<a href={MODEL_CREDITS_URL} target="_blank" rel="noreferrer noopener">官方倍率说明</a>（核对于 {PLAN_CATALOG_DATE}）</p>
       <div className={styles.searchRow}>
         <Field label="搜索模型"><Input value={query} onChange={setQuery} placeholder="名称或模型 ID" /></Field>
       </div>
@@ -179,7 +180,7 @@ export function ModelsCard({ form, config, editable }: {
                   <div className={styles.modelText}>
                     <span className={styles.modelName}>{model.name}{model.metadata?.isDefault && ' · 网关默认'}</span>
                     <span className={styles.modelId}>{model.id}</span>
-                    <span className={styles.modelId}>{model.imageGeneration ? '生图目录 · 不注入会话厂商' : strict ? (livePolicy ? actualCoverage === 'included' ? cachedCoverage ? '套餐覆盖 · 缓存' : '套餐覆盖' : actualCoverage === 'not-included' ? '非套餐覆盖 · 不注入' : '权益待核实 · 暂不注入' : permitted ? '套餐已确认' : '未通过确认 · 不注入') : '目录可见 · 权益未验证'}{billing.kind === 'coding' ? ` · 参考倍率 ${billing.multiplier}×` : ''}</span>
+                    <span className={styles.modelId}>{model.imageGeneration ? '生图目录 · 不注入会话厂商' : strict ? (livePolicy ? actualCoverage === 'included' ? cachedCoverage ? '套餐覆盖 · 缓存' : '套餐覆盖' : actualCoverage === 'not-included' ? '非套餐覆盖 · 不注入' : '权益待核实 · 暂不注入' : permitted ? '套餐已确认' : '未通过确认 · 不注入') : '目录可见 · 权益未验证'}{billing.kind === 'coding' ? ` · Coding Plan 官方倍率 ${billing.multiplier}×` : billing.kind === 'unconfirmed' && !model.imageGeneration ? ' · Coding Plan 倍率未公布' : ''}</span>
                   </div>
                 </div>
                 {/* A generation model has no context window, no max_tokens and

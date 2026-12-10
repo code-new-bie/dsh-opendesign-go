@@ -29,3 +29,9 @@ describe('subscription billing references', () => {
     expect(publishedModelsOf('max')).toEqual(publishedModelsOf('pro'))
   })
 })
+
+it('matches all 15 explicitly published normal-rate model IDs',()=>{
+ const expected:Record<string,number>={'deepseek-v4.1-flash-eco':0.27,'deepseek-v4.1-flash':0.5,'minimax-m4':1,'minimax-m3.1-flash':1,'hy4-flash':1,'hy4-preview':1,'deepseek-v4-flash':1,'deepseek-v4-flash-vision-exp':1,'deepseek-v4-pro':1,'glm-5.3-flash':1,'kimi-k2.7-code':1,'claude-haiku-5.5':4,'gpt-6-luna':4,'mimo-v2.6-flash':4,'mimo-v2.6-pro':4}
+ expect(Object.fromEntries(publishedModelsOf('go').map(id=>[id,estimateCodingDebit(id,1)]))).toEqual(expected)
+ for(const id of ['glm-5.4','hy4','muse-ember-1.1']) expect(estimateCodingDebit(id,1)).toBeUndefined()
+})

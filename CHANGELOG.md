@@ -1,13 +1,14 @@
 # 更新记录
 
-## 0.1.39 (native-provider candidate)
+## 0.1.39
 
 - Fix directory vs selected/native count diagnostics, three-tab layout, redundant quota/account rows; align controls to DSH rc.5 native compact button and switch tokens. No change to native inference path.
 
 - Use DSH native settings mutation to configure llm-pi-ai on 0.2.2-rc.5 and newer; retain provider ID.
 - Generate native profiles from selected account and verified model directory; bind device runtime credentials to the grant.
 - Stop independent request telemetry, session scan and release polling; delegate upgrades and token statistics to DSH.
-- Candidate only: host and real-account gates pending; no market publication.
+- Coding Plan 官方常规倍率核对至 2026-12-10；模型列表链接官方说明，未公布倍率不推测，不将历史限时折扣作为常规倍率。
+- 宿主集成验证覆盖 DSH 0.2.2-rc.5 和 0.2.3-alpha.4；桌面截图确认浏览器授权、官方额度和原生厂商显示，完整真实推理行为仍待验收。
 
 
 正式版本与本 Fork 的 GitHub `vX.Y.Z` 标签对应。安装方式见 [README](README.md)。以下 0.1.24 及更早记录来自原项目。

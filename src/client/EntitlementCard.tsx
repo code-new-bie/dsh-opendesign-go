@@ -65,7 +65,7 @@ export function EntitlementCard({ form, config, editable }: {
       {(catalog?.error || coverage?.error) && <Hint>{catalog?.error ?? coverage?.error}</Hint>}
       {coverage?.failures && Object.keys(coverage.failures).length>0 && <details><summary>查看核验详情（{Object.keys(coverage.failures).length}）</summary>{Object.entries(coverage.failures).map(([id,reason])=><Hint key={id}>{id} · {reason==='not-started'?'等待下一批':reason==='timeout'?'查询超时':reason==='network'?'网络异常':reason==='incompatible-response'?'接口响应不兼容':reason==='invalid-json'?'响应无法解析':reason.startsWith('schema-')?`接口字段不兼容 (${reason})`:reason}</Hint>)}</details>}
       {!coverageFresh(coverage) && <Hint>尚无有效权益，未核实模型暂不注入。</Hint>}
-      <Hint>套餐覆盖不等于免扣费；余额不足时服务端可能改用钱包。</Hint>
+      <Hint>套餐覆盖不等于免扣费；Coding Plan 额度用尽后，可能继续消耗剩余旗舰模型额度，实际扣费以账号为准。</Hint>
     </Card>
   }
   return (

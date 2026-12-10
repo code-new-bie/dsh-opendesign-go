@@ -53,7 +53,7 @@ jobs:
           HOST_MATRIX_VERSIONS: '0.2.2-rc.5'
         run: npm run test:hosts
       - name: Verify native provider host
-        if: runner.os == 'Linux' && github.ref == 'refs/heads/feat/v0.1.39-native-provider'
+        if: runner.os == 'Linux' && (github.ref == 'refs/heads/feat/v0.1.39-native-provider' || github.ref == 'refs/heads/main' || github.event_name == 'pull_request')
         env:
           HOST_MATRIX_VERSIONS: '0.2.2-rc.5,0.2.3-alpha.4'
         run: npm run test:hosts

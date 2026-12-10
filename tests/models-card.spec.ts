@@ -99,3 +99,12 @@ describe('ModelsCard catalog', () => {
     expect(html).not.toContain('DeepSeek V4.1 Flash')
   })
 })
+
+it('labels only published normal Coding Plan multipliers and links to the official rules',()=>{
+  const html=render(catalog(['deepseek-v4.1-flash-eco','deepseek-v4.1-flash','glm-5.4','hy4','muse-ember-1.1','gpt-6-luna','minimax-m4','hy4-flash']))
+  for(const rate of ['0.27','0.5','1','4']) expect(html).toContain('Coding Plan 官方倍率 '+rate+'×')
+  expect(html).toContain('https://open-design.ai/zh/model-credits/')
+  expect(html.match(/Coding Plan 倍率未公布/g)).toHaveLength(3)
+  expect(html).not.toContain('参考倍率')
+  expect(html).not.toContain('0.25×')
+})
