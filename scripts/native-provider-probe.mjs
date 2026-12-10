@@ -84,7 +84,18 @@ try {
   await ctx.hmr.runExclusive(async()=>{})
   const descriptor=ns=>ctx.settings.describe().find(r=>r.ns===ns)
   const route=()=>descriptor('llm-pi-ai')?.value?.providers?.[provider]
-  const mutate=async(ns,ops)=>ctx.settings.mutate(ns,ops,descriptor(ns).revision)
+  // Background catalog and diagnostic writes can legitimately advance the revision
+  // between the simulated UI's read and the mutation. Refresh the revision and
+  // retry only conflicts; preserve all semantic assertions and other errors.
+  const mutate=async(ns,ops)=>{
+    for(let attempt=0;;attempt++){
+      try{return await ctx.settings.mutate(ns,ops,descriptor(ns).revision)}
+      catch(error){
+        if(error?.code!=='SETTINGS_CONFLICT'||attempt>=4)throw error
+        await new Promise(resolve=>setTimeout(resolve,100))
+      }
+    }
+  }
   await waitFor(()=>ctx.llm.listProviders().some(p=>p.id===provider),'native provider was not registered via settings')
   assert.equal(route().apiKeyEnv,'OPENDESIGN_API_KEY')
   assert.equal(route().baseURL,baseURL)
