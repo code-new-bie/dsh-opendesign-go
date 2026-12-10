@@ -51,31 +51,10 @@ export function explainRouteProblem(diagnostics: RouteDiagnostics | undefined): 
 
   const causes: RouteCause[] = []
 
-  // The switch is the first thing to check because it is the cheapest to fix and
-  // the most common way to arrive here on purpose.
-  if (!diagnostics.enabled) {
-    causes.push({ text: '「启用 OpenDesign Go」开关是关的，打开它即可' })
-  }
-
-  // Next: a credential that did not resolve. Without it the route is withheld by
-  // design, so this is the expected state until a key is stored.
-  if (!diagnostics.credentialResolved) {
-    causes.push({
-      text: `凭据 ${diagnostics.triedRef || '（未配置）'} 没有解析到，检查 API Key 是否已保存`,
-    })
-  }
-
-  // Last resort: the failure both harder to see and harder to fix. It is the
-  // state produced by a half-completed install, which is what an interrupted
-  // package update leaves behind.
-  if (diagnostics.enabled && diagnostics.credentialResolved) {
-    causes.push({
-      text: '插件条目可能没有完整注册：profile 的 dsh.profile.bundles 缺少 dsh-opendesign-go，卸载后重装一次',
-    })
-    if (diagnostics.lastError !== undefined) {
-      causes.push({ text: `宿主报告：${diagnostics.lastError}` })
-    }
-  }
+  if (!diagnostics.enabled) return undefined
+  if (!diagnostics.credentialResolved) causes.push({text:'当前账号凭据没有解析到，请检查浏览器授权或 API Key。'})
+  if (diagnostics.lastError!==undefined) causes.push({text:'同步结果：'+diagnostics.lastError})
+  else if(diagnostics.credentialResolved) causes.push({text:'检查套餐权益及已选模型，刷新模型；若仍未同步，请查看 DSH 原生模型设置。'})
 
   return {
     title: '模型没有注册，会话的模型选择器里看不到它们',
@@ -112,5 +91,5 @@ export interface ModelCount {
  */
 export function modelCountOf(diagnostics: RouteDiagnostics | undefined, advertised: number): ModelCount {
   if (diagnostics === undefined) return { count: advertised, stale: false }
-  return { count: advertised, stale: diagnostics.modelCount !== advertised }
+  return { count: advertised, stale: diagnostics.enabled && diagnostics.registered && diagnostics.modelCount !== advertised }
 }

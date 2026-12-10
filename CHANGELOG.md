@@ -2,6 +2,8 @@
 
 ## 0.1.39 (native-provider candidate)
 
+- Fix directory vs selected/native count diagnostics, three-tab layout, redundant quota/account rows; align controls to DSH rc.5 native compact button and switch tokens. No change to native inference path.
+
 - Use DSH native settings mutation to configure llm-pi-ai on 0.2.2-rc.5 and newer; retain provider ID.
 - Generate native profiles from selected account and verified model directory; bind device runtime credentials to the grant.
 - Stop independent request telemetry, session scan and release polling; delegate upgrades and token statistics to DSH.

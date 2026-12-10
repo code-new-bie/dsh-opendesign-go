@@ -25,7 +25,8 @@ import {
   parseModelParams,
 } from '../model-params.ts'
 import { subscriptionModelOf } from '../subscription-models.ts'
-import { permitsModel, strictEntitlements } from '../entitlement.ts'
+import { eligibleNativeModels } from '../provider-profile.ts'
+import { strictEntitlements } from '../entitlement.ts'
 import { browserAccount } from '../browser-account.ts'
 import { coverageOf } from '../model-coverage.ts'
 import { Button, Card, Field, Input, Switch, cx } from './ui/primitives.tsx'
@@ -75,10 +76,11 @@ export function ModelsCard({ form, config, editable }: {
   const [showBlocked, setShowBlocked] = useState(false)
   const strictMode = config !== undefined && strictEntitlements(config)
   const livePolicy = config !== undefined && browserAccount(config)
-  const allowedRows = rows.filter(row => !row.imageGeneration && config !== undefined && permitsModel(config, row.id))
+  const allowedRows = eligibleNativeModels(config)
+  const allowedIds=new Set(allowedRows.map(row=>row.id))
   const enabledCount = allowedRows.filter(row => isModelEnabled(row.id,enabled)).length
   const shownRows = rows.filter(row => {
-    if (strictMode && !showBlocked && !allowedRows.includes(row)) return false
+    if (strictMode && !showBlocked && filter!=='other' && filter!=='image' && !allowedIds.has(row.id)) return false
     const needle = query.trim().toLowerCase()
     if (needle && !`${row.name} ${row.id}`.toLowerCase().includes(needle)) return false
     if (filter === 'image') return row.imageGeneration === true
@@ -107,7 +109,7 @@ export function ModelsCard({ form, config, editable }: {
       : [...current, model]
     // Writing the full catalog back means "all enabled" again; store empty so a
     // future model added to the seed is picked up without re-saving.
-    if (next.length === 0) { setError('至少保留一个模型；如需停止服务，请关闭顶部插件开关。'); return }
+    if (!allowedRows.some(row=>next.includes(row.id))) { setError('至少保留一个模型；如需停止服务，请关闭顶部插件开关。'); return }
     const allOn = rows.every(row => next.includes(row.id))
     // Paint first: a checkbox that stays still while the write is in flight
     // reads as a broken control even when the write succeeds.
@@ -143,19 +145,19 @@ export function ModelsCard({ form, config, editable }: {
 
   return (
     <Card
-      title="模型管理"
-      actions={<><span className={styles.cap}>{rows.length} 个</span><Button disabled={!editable} onClick={refresh}>刷新模型</Button></>}
-      description={catalog === undefined ? (mismatched ? '账号已切换，请刷新目录。' : '尚未获取模型目录。') : catalog.error ?? '模型列表按实际套餐权益同步至 DSH 原生厂商。通用参数请在 DSH 设置 → 模型中编辑。'}
+      title="订阅模型"
+      actions={<><span className={styles.cap}>{rows.length} 个</span><Button disabled={!editable} onClick={refresh}>{livePolicy?'同步模型与权益':'刷新模型'}</Button></>}
+      description={catalog === undefined ? (mismatched ? '账号已切换，请刷新目录。' : '尚未获取模型目录。') : catalog.error ?? '启用的模型同步到 DSH 原生厂商。规格仅供参考，实际参数由 DSH 管理。'}
     >
       {Object.values(overrides).some(row=>row.protocol!==undefined)&&<div className={styles.editorFoot}><span className={styles.hint}>旧版本逐模型协议可能与原生单厂商协议冲突。</span><Button disabled={!editable} onClick={clearLegacyProtocols}>清除旧逐模型协议</Button></div>}
       <div className={styles.searchRow}>
         <Field label="搜索模型"><Input value={query} onChange={setQuery} placeholder="名称或模型 ID" /></Field>
       </div>
       <div className={styles.editorFoot}>
-        {([{id:'all',label:'全部'}, {id:'coding',label:'套餐内'}, {id:'other',label:'其他文本'}, {id:'image',label:'图像'}] as const).map(item => <Button key={item.id} variant={filter === item.id ? 'primary' : 'ghost'} onClick={() => setFilter(item.id)}>{item.label}</Button>)}
+        {([{id:'all',label:'全部'}, {id:'coding',label:'套餐内'}, {id:'other',label:livePolicy?'非覆盖 / 待核实':'其他文本'}, {id:'image',label:'图像'}] as const).map(item => <Button key={item.id} variant={filter === item.id ? 'primary' : 'ghost'} onClick={() => setFilter(item.id)}>{item.label}</Button>)}
       </div>
-      {strictMode && <div className={styles.filterSummary}><span className={styles.cap}>套餐覆盖 {allowedRows.length} / {rows.length}</span><Button onClick={() => setShowBlocked(!showBlocked)}>{showBlocked ? '隐藏未开放模型' : '查看未开放模型'}</Button></div>}
-      <span className={styles.cap}>已启用 {enabledCount} · 当前显示 {shownRows.length}</span>
+      {strictMode && <div className={styles.filterSummary}><span className={styles.cap}>可注入文本模型 {allowedRows.length} 个</span><Button onClick={() => setShowBlocked(!showBlocked)}>{showBlocked ? '仅显示可注入模型' : '显示完整目录'}</Button></div>}
+      <span className={styles.cap}>已选 {enabledCount} 个 · 当前显示 {shownRows.length} 个</span>
       {shownRows.length === 0 && rows.length > 0 && <p className={styles.hint}>当前筛选没有匹配模型。</p>}
       <div className={styles.list}>
         {shownRows.map((model) => {
@@ -163,7 +165,7 @@ export function ModelsCard({ form, config, editable }: {
           const context = model.metadata?.contextWindow ?? base?.contextWindow
           const max = model.metadata?.maxTokens ?? base?.maxTokens
           const undocumented = context===undefined || max===undefined
-          const permitted = model.imageGeneration!==true && config !== undefined && permitsModel(config, model.id)
+          const permitted = allowedIds.has(model.id)
           const strict = config !== undefined && strictEntitlements(config)
           const on = permitted && isModelEnabled(model.id, enabled)
           const billing = subscriptionModelOf(model.id)
@@ -177,7 +179,7 @@ export function ModelsCard({ form, config, editable }: {
                   <div className={styles.modelText}>
                     <span className={styles.modelName}>{model.name}{model.metadata?.isDefault && ' · 网关默认'}</span>
                     <span className={styles.modelId}>{model.id}</span>
-                    <span className={styles.modelId}>{model.imageGeneration ? '生图目录 · 不注入会话厂商' : strict ? (livePolicy ? actualCoverage === 'included' ? cachedCoverage ? '套餐覆盖 · 缓存' : '套餐覆盖' : actualCoverage === 'not-included' ? '非套餐覆盖 · 已拦截' : '权益待核实 · 已拦截' : permitted ? '套餐已确认' : '未通过确认 · 已拦截') : '目录可见 · 权益未验证'}{billing.kind === 'coding' ? ` · 参考倍率 ${billing.multiplier}×` : ''}</span>
+                    <span className={styles.modelId}>{model.imageGeneration ? '生图目录 · 不注入会话厂商' : strict ? (livePolicy ? actualCoverage === 'included' ? cachedCoverage ? '套餐覆盖 · 缓存' : '套餐覆盖' : actualCoverage === 'not-included' ? '非套餐覆盖 · 不注入' : '权益待核实 · 暂不注入' : permitted ? '套餐已确认' : '未通过确认 · 不注入') : '目录可见 · 权益未验证'}{billing.kind === 'coding' ? ` · 参考倍率 ${billing.multiplier}×` : ''}</span>
                   </div>
                 </div>
                 {/* A generation model has no context window, no max_tokens and
@@ -186,7 +188,7 @@ export function ModelsCard({ form, config, editable }: {
                 {model.imageGeneration !== true && (
                   <div className={styles.modelSide}>
                     <span className={styles.modelMeta}>
-                      窗口 {context === undefined ? '未知' : tokens(context)}
+                      参考窗口 {context === undefined ? '未知' : tokens(context)}
                       {' · '}输出 {max === undefined ? '未知' : tokens(max)}
                       {undocumented && <span className={styles.generic}>参数未收录 · 由宿主决定</span>}
                     </span>

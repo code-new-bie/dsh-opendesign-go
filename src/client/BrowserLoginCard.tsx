@@ -91,7 +91,7 @@ export function BrowserLoginCard({ form, config, editable, active, call }: {
   const activation = status?.state === 'waiting' && status.expiresAt && Date.parse(status.expiresAt) > Date.now()
     ? validateActivationUrl(status.activationUrl, status.userCode) : null
   return (
-    <Card title="浏览器登录" description="通过 OpenDesign 官方设备授权登录，自动保存推理和额度凭据；无需手填 API Key。"
+    <Card title="浏览器登录" description="通过 OpenDesign 官方设备授权登录，无需手填 API Key。"
       badge={<Badge tone={status?.configured ? 'ok' : 'neutral'}>{status?.configured ? (selected ? '已授权 · 当前' : '已授权 · 未启用') : '未授权'}</Badge>}
       actions={<Button variant="primary" disabled={!editable || !official || busy || waiting || call === undefined} onClick={() => { void run('startLogin') }}>{action === 'startLogin' ? '正在连接…' : waiting ? '授权进行中…' : status?.configured ? '重新授权' : '开始浏览器登录'}</Button>}>
       {!official && <Hint>浏览器授权仅用于官方推理网关，请先恢复官方 Base URL。</Hint>}
@@ -107,7 +107,7 @@ export function BrowserLoginCard({ form, config, editable, active, call }: {
       </div>}
       {waiting && <Button disabled={busy} onClick={() => { void run('cancelLogin') }}>取消登录</Button>}
       {status?.configured && <div>
-        <Hint>已核验工作空间：{status.workspaceId}。推理和额度使用同一授权身份。</Hint>
+        <Hint>已核验工作空间：{status.workspaceId}。模型与额度均使用此授权身份。</Hint>
         <Button disabled={!editable || busy || waiting || !official} onClick={() => { void select() }}>{selected ? '重新绑定当前工作空间' : '使用浏览器登录账号'}</Button>
         {confirmLogout ? <><Hint>清除本插件保存的授权，不影响已有 API Key 和官方浏览器登录。</Hint><Button variant="danger" disabled={busy} onClick={() => { void run('logout') }}>确认清除授权</Button><Button onClick={() => setConfirmLogout(false)}>取消</Button></> : <Button disabled={!editable || busy || waiting} onClick={() => setConfirmLogout(true)}>清除授权</Button>}
       </div>}

@@ -28,13 +28,13 @@ describe('explainRouteProblem', () => {
   it('names the switch when it is off', () => {
     // The cheapest fix, so it goes first.
     const problem = explainRouteProblem({ ...healthy, registered: false, enabled: false })
-    expect(problem?.causes[0]?.text).toContain('开关是关的')
+    expect(problem).toBeUndefined()
   })
 
   it('names the credential when it did not resolve', () => {
     const problem = explainRouteProblem({ ...healthy, registered: false, credentialResolved: false })
     const text = problem?.causes.map((cause) => cause.text).join(' ')
-    expect(text).toContain('OPENDESIGN_API_KEY')
+    expect(text).toContain('当前账号凭据')
     expect(text).toContain('没有解析')
   })
 
@@ -44,8 +44,8 @@ describe('explainRouteProblem', () => {
     // usable signal at all before.
     const problem = explainRouteProblem({ ...healthy, registered: false })
     const text = problem?.causes.map((cause) => cause.text).join(' ')
-    expect(text).toContain('dsh.profile.bundles')
-    expect(text).toContain('卸载后重装')
+    expect(text).toContain('刷新模型')
+    expect(text).not.toContain('卸载后重装')
   })
 
   it('surfaces the host error when there is one', () => {
@@ -73,7 +73,7 @@ describe('explainRouteProblem', () => {
       enabled: false,
       credentialResolved: false,
     })
-    expect(problem?.causes.length).toBe(2)
+    expect(problem).toBeUndefined()
   })
 })
 

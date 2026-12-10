@@ -17,13 +17,13 @@
   --ods-text-2: var(--dsw-alias-label-secondary, #6e7781);
   --ods-text-3: var(--dsw-alias-label-tertiary, #98a1ab);
   --ods-accent: var(--dsw-alias-brand-primary, #4f6bed);
-  --ods-on-accent: var(--dsw-alias-label-primary-inverted, #ffffff);
+  --ods-on-accent: var(--dsw-alias-label-primary-foreground, #ffffff);
   --ods-hover: var(--dsw-alias-interactive-bg-hover, rgba(128, 128, 128, 0.1));
   --ods-ok: var(--dsw-alias-state-success-primary, #1a7f37);
   --ods-warn: var(--dsw-alias-state-warn-primary, #9a6700);
   --ods-stop: var(--dsw-alias-state-error-primary, #cf222e);
   --ods-link: var(--dsw-alias-link, #0969da);
-  --ods-radius: 12px;
-  --ods-radius-sm: 8px;
+  --ods-radius: var(--dsw-radius-md, 12px);
+  --ods-radius-sm: var(--dsw-radius-sm, 8px);
   color: var(--ods-text);
 }

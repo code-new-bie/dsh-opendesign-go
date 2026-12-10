@@ -23,6 +23,7 @@ import { usageForConfig } from '../usage-contract.ts'
 import { parseRouteDiagnostics } from '../diagnostics.ts'
 import { catalogForConfig } from '../catalog.ts'
 import { coverageOf } from '../model-coverage.ts'
+import { selectedNativeModels } from '../provider-profile.ts'
 import { QuotaCard } from './QuotaCard.tsx'
 import { explainRouteProblem, modelCountOf } from './route-explanation.ts'
 import { AccountsCard } from './AccountsCard.tsx'
@@ -88,10 +89,12 @@ export function OpenDesignSection({
   // Explains an empty model picker where the status line alone was not enough:
   // "未注册" states the symptom, not the cause or the fix.
   const routeProblem = useMemo(() => explainRouteProblem(routeState), [routeState])
-  const modelCount = useMemo(
-    () => modelCountOf(routeState, catalogForConfig(value)?.ids.length ?? 0),
-    [routeState, value],
-  )
+  const catalog=catalogForConfig(value)
+  const directoryCount=catalog?.source==='gateway'?catalog.ids.length:undefined
+  const expectedCount=directoryCount===undefined?undefined:enabled?selectedNativeModels(value).length:0
+  const modelCount=expectedCount===undefined?undefined:modelCountOf(routeState,expectedCount)
+  const coveredCount=isBrowser&&catalog!==undefined?catalog.ids.filter(id=>coverageOf(catalog.coverage,id)==='included').length:undefined
+  const synchronized=routeState?.registered===true&&!routeState.lastError&&modelCount?.stale===false
 
   /**
    * Ask the host for a reading now.
@@ -178,7 +181,7 @@ export function OpenDesignSection({
           <span className={styles.subtitle}>当前账号</span>
           <strong>{value?.apiKeyEnv === BROWSER_LOGIN_REF ? '浏览器授权账号' : value?.accounts?.find(a => a.apiKeyEnv === value.apiKeyEnv)?.name ?? value?.apiKeyEnv ?? '未配置'}</strong>
         </div>
-        <Badge tone={enabled && routeState?.registered ? 'ok' : 'warn'}>{!enabled ? '已停用' : routeState?.registered ? '已注册' : '待验证'}</Badge>
+        <Badge tone={enabled&&routeState?.credentialResolved?'ok':'neutral'}>{!enabled?'已停用':routeState===undefined?'待同步':routeState.credentialResolved?'已连接':'未连接'}</Badge>
         <Switch checked={enabled} disabled={!editable} label="启用 OpenDesign Go" onChange={toggle} />
       </div>
       <div role="tablist" aria-label="OpenDesign 设置" className={styles.tabs}>
@@ -230,14 +233,14 @@ export function OpenDesignSection({
           <ul className={styles.noticeList}>
             {routeProblem.causes.map((cause) => <li key={cause.text}>{cause.text}</li>)}
           </ul>
-          <div className={styles.noticeFoot}>详情见「概览 → 路由状态」。</div>
+          <div className={styles.noticeFoot}>详情见「概览 → 原生厂商同步」。</div>
         </div>
       )}
 
       <div role="tabpanel" id={`${tabId}-panel-connection`} aria-labelledby={`${tabId}-connection`} hidden={tab !== 'connection'} className={styles.tabPanel}>
       <BrowserLoginCard form={form} config={value} editable={editable} active={tab === 'connection'} call={browserLogin} />
       <AccountsCard form={form} config={value} editable={editable} execute={execute} channelState={channelState} />
-      {isBrowser ? <Card title="额度来源" description="使用当前浏览器授权读取实际套餐额度，不混用本机登录或其他账号。" badge={<Badge tone="ok">设备授权</Badge>} /> : <Card
+      {!isBrowser && <Card
         title="额度来源"
         description="决定当前套餐额度从哪里读取。"
         badge={useVela ? <Badge tone="ok">本机登录</Badge> : <Badge>会话凭据</Badge>}
@@ -276,8 +279,7 @@ export function OpenDesignSection({
       />
 
       {refreshError && <p role="alert" className={styles.routeLine}>{refreshError}</p>}
-      <p className={styles.routeLine}>v{PLUGIN_VERSION} · 模型交互及用量统计由 DSH 原生提供；请在 DSH 插件页面更新。卸载前请先停用插件并确认原生厂商已移除，浏览器账号请先退出授权。</p>
-      <Card title="厂商配置与额度显示" description="首次配置及同步到 DSH 原生自定义厂商">
+      <Card title={routeState?.registered?'额度显示':'厂商配置与额度显示'}>
         <Row
           label="在输入框下方显示额度"
           hint="在原生状态栏显示实际额度窗口和钱包余额，点击查看详情。"
@@ -285,7 +287,7 @@ export function OpenDesignSection({
           <Switch
             checked={value?.composerUsage ?? true}
             disabled={!editable}
-            label="在输入框旁显示额度"
+            label="在输入框下方显示额度"
             onChange={(next) => { void form.set('composerUsage', next) }}
           />
         </Row>
@@ -310,47 +312,35 @@ export function OpenDesignSection({
 
 
       <Card
-        title="路由状态"
-        description="本插件在宿主里的注册结果，与额度无关。"
+        title="原生厂商同步"
+        description="通用模型参数请在 DSH 设置 → 模型中编辑。"
         actions={<Button onClick={()=>{
           const catalog=catalogForConfig(value)
-          const diagnostic={version:PLUGIN_VERSION,protocol:value?.protocol,route:{registered:routeState?.registered,credentialResolved:routeState?.credentialResolved},quota:{asOf:usage?.asOf,tier:usage?.tier,errorKind:usage?.errorKind,windows:usage?.windows.map(w=>({durationSeconds:w.durationSeconds,status:w.status})),walletAvailable:usage?.wallet!==undefined},coverage:{checkedAt:catalog?.coverage?.checkedAt,status:catalog?.coverage?.status,modelCount:catalog?.ids.length,failures:catalog?.coverage?.failures}}
+          const diagnostic={version:PLUGIN_VERSION,bootstrapProtocol:value?.protocol,route:{registered:routeState?.registered,credentialResolved:routeState?.credentialResolved,expectedModelCount:expectedCount,actualModelCount:routeState?.modelCount,coveredCount,directoryCount},quota:{asOf:usage?.asOf,tier:usage?.tier,errorKind:usage?.errorKind,windows:usage?.windows.map(w=>({durationSeconds:w.durationSeconds,status:w.status})),walletAvailable:usage?.wallet!==undefined},coverage:{checkedAt:catalog?.coverage?.checkedAt,status:catalog?.coverage?.status,modelCount:catalog?.ids.length,failures:catalog?.coverage?.failures}}
           // Explicit allowlist: no raw config, authorization headers, keys, account identifiers or response values.
           void (async()=>{try{await navigator.clipboard.writeText(JSON.stringify(diagnostic,null,2));setCopyNotice('已复制脱敏诊断')}catch{setCopyNotice('复制失败，请检查剪贴板权限')}})()
         }}>复制诊断</Button>}
-        badge={routeState === undefined
-          ? <Badge>未知</Badge>
-          : routeState.registered ? <Badge tone="ok">已注册</Badge> : <Badge tone="warn">未注册</Badge>}
+        badge={!enabled?<Badge>已停用</Badge>:synchronized?<Badge tone="ok">已同步</Badge>:routeState?.lastError?<Badge tone="warn">待处理</Badge>:<Badge>待同步</Badge>}
       >
         {copyNotice && <p role="status" className={styles.routeLine}>{copyNotice}</p>}
-        {routeState === undefined ? (
-          <p className={styles.routeLine}>{staleRouteState ? '旧路由诊断与当前开关或账号不一致，等待宿主重新上报；请刷新模型或完整重启 DSH。' : '宿主尚未上报路由状态。重启后若仍为空，说明插件未完成激活。'}</p>
-        ) : (
-          <>
-            <p className={styles.routeLine}>
-              <span>启用={String(routeState.enabled)}</span>
-              <span className={styles.footerSep}>·</span>
-              <span>凭据={routeState.credentialResolved ? '已解析' : '未解析'}（{routeState.triedRef || '无'}）</span>
-              <span className={styles.footerSep}>·</span>
-              <span>已注入 {routeState.modelCount} 个 · 网关目录 {modelCount.count} 个</span>
-              {isBrowser && <span> · 已核实套餐覆盖 {catalogForConfig(value)?.ids.filter(id => coverageOf(catalogForConfig(value)?.coverage,id)==='included').length ?? 0} 个</span>}
-              {routeState.lastError !== undefined && (
-                <>
-                  <span className={styles.footerSep}>·</span>
-                  <span>失败：{routeState.lastError}</span>
-                </>
-              )}
-            </p>
-            {modelCount.stale && (
-              <p className={styles.routeLine}>
-                宿主缓存的是 {routeState.modelCount} 个，与当前目录的 {modelCount.count} 个不一致。
-                缓存只在写回成功时刷新，而写回要抢 profile 的写锁；上面的数字以本版本目录为准。
-              </p>
-            )}
-          </>
-        )}
+        <div className={styles.syncStats}>
+          <div><span>实际注入</span><strong>{routeState?.modelCount??'—'}</strong></div>
+          <div><span>已选模型</span><strong>{expectedCount??'—'}</strong></div>
+          {isBrowser&&<div><span>套餐覆盖</span><strong>{coveredCount??'—'}</strong></div>}
+          <div><span>网关目录</span><strong>{directoryCount??'—'}</strong></div>
+        </div>
+        {!enabled?<p className={styles.routeLine}>{routeState?.registered?'正在移除原生厂商…':'插件已停用。'}</p>
+          :routeState===undefined?<p className={styles.routeLine}>{staleRouteState?'账号或开关已变化，等待当前配置同步。':'正在等待宿主同步状态。'}</p>
+          :routeState.lastError?<p className={styles.routeLine} role="status">{routeState.lastError}</p>
+          :modelCount?.stale?<p className={styles.routeLine}>预计注入 {modelCount.count} 个，宿主已报告 {routeState.modelCount} 个，等待同步完成。</p>
+          :synchronized?<p className={styles.routeLine}>已选模型与 DSH 原生厂商数量一致。</p>
+          :<p className={styles.routeLine}>等待厂商配置同步或模型权益确认。</p>}
       </Card>
-
+      <p className={styles.routeLine}>v{PLUGIN_VERSION} · 模型交互由 DSH 原生提供；请在 DSH 插件页面更新。</p>
+      <details className={styles.secondaryDetails}>
+        <summary>卸载说明</summary>
+        卸载前请先关闭插件顶部开关并确认原生厂商已移除；如不再使用浏览器授权，请先清除授权。
+      </details>
       <div className={styles.footer}>
         <a className={styles.link} href="https://github.com/code-new-bie/dsh-opendesign-go" target="_blank" rel="noreferrer noopener">
           GitHub 仓库 · 欢迎 Star ★

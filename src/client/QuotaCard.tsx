@@ -84,7 +84,7 @@ function WindowRow({ window, creditsPerUsd }: {
  * @param props - the host reading, or undefined while it is being fetched.
  * @returns the quota card.
  */
-export function QuotaCard({ snapshot, loading, ledgerCostUsd, onRefresh, refreshing }: {
+export function QuotaCard({ snapshot, loading, onRefresh, refreshing }: {
   readonly snapshot: UsageSnapshot | undefined
   readonly loading: boolean
   /** What this plugin measured for the same traffic, priced at vendor rates. */
@@ -144,50 +144,7 @@ export function QuotaCard({ snapshot, loading, ledgerCostUsd, onRefresh, refresh
             
           </div>
         )}
-        <PlanSpendComparison snapshot={snapshot} ledgerCostUsd={ledgerCostUsd} />
       </div>
     </Card>
-  )
-}
-
-/**
- * State what the plan deducted, and how much of it this plugin observed.
- *
- * No ratio is printed. The two quantities are not comparable by division: the
- * plan figure covers the whole window across every client, while the measured
- * figure covers only the requests this plugin served. Dividing them reports how
- * little traffic went through the plugin, not any difference in accounting — on
- * a fresh install it read "141.9x", which says nothing true about pricing.
- *
- * Stated as two independent facts, a reader can see that the plugin has served a
- * small share of the total and draw the right conclusion themselves.
- * @param props - the quota snapshot and the measured cost.
- * @returns the comparison block, or nothing when either side is unavailable.
- */
-function PlanSpendComparison({ snapshot, ledgerCostUsd }: {
-  readonly snapshot: UsageSnapshot
-  readonly ledgerCostUsd?: number | undefined
-}): ReactElement | undefined {
-  const rate = snapshot.creditsPerUsd
-  if (rate === undefined || rate <= 0) return undefined
-  // The 7-day window is the widest and matches the 30-day report closely enough
-  // to compare; the 5-hour window would be a subset and understate the plan side.
-  const weekly = snapshot.windows.reduce<QuotaWindow | undefined>(
-    (widest, window) => (widest === undefined || window.durationSeconds > widest.durationSeconds ? window : widest),
-    undefined,
-  )
-  if (weekly === undefined) return undefined
-  const planUsd = creditsToNumber(weekly.usedCredits)
-  if (planUsd === null) return undefined
-  const planSpent = planUsd / rate
-  const measured = ledgerCostUsd
-
-  return (
-    <div className={styles.spend}>
-      <span>最长额度窗口已用 {planSpent.toFixed(2)} 美元（按 {rate} credits = $1 折算）</span>
-      {measured !== undefined && (
-        <span>插件本地估算 {measured.toFixed(4)} 美元（非同周期账单）</span>
-      )}
-    </div>
   )
 }

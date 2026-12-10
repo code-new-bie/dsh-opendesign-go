@@ -57,6 +57,7 @@ export function AccountsCard({ form, config, editable, execute, channelState }: 
     accounts: config?.accounts ?? null,
   })
   const atCap = accounts.length >= MAX_ACCOUNTS
+  const manualAccounts=accounts.filter(account=>account.apiKeyEnv!==BROWSER_LOGIN_REF)
 
   /**
    * Run one command and surface its outcome.
@@ -154,27 +155,27 @@ export function AccountsCard({ form, config, editable, execute, channelState }: 
 
   return (
     <Card
-      title="账号"
-      description="账号按工作空间使用套餐。多个 Key 不代表多份订阅。"
+      title="API Key 账号"
+      description="可添加 API Key 作为备用账号。多个 Key 不代表多份订阅。"
       actions={(
         <span className={styles.accountEnv}>
-          {accounts.length} 个 · 当前 {accounts[0]?.name || accounts[0]?.apiKeyEnv || '未配置'}
+          {manualAccounts.length} 个
         </span>
       )}
     >
       <div className={styles.accounts}>
-        {accounts.map((account: OpenDesignAccount, index: number) => (
-          <div key={account.id} className={cx(styles.account, index === 0 && styles.accountActive)}>
+        {manualAccounts.map((account: OpenDesignAccount) => (
+          <div key={account.id} className={cx(styles.account, account.apiKeyEnv === config?.apiKeyEnv && styles.accountActive)}>
             <div className={styles.accountTop}>
               <div className={styles.accountMain}>
                 <div className={styles.accountText}>
                   <span className={styles.accountName}>{account.apiKeyEnv === BROWSER_LOGIN_REF ? '浏览器授权账号' : account.name || account.apiKeyEnv}</span>
                   <span className={styles.accountEnv}>{account.apiKeyEnv === BROWSER_LOGIN_REF ? "设备授权" : account.apiKeyEnv}</span>
                 </div>
-                {index === 0 && <Badge tone="ok">当前</Badge>}
+                {account.apiKeyEnv === config?.apiKeyEnv && <Badge tone="ok">当前</Badge>}
               </div>
               <div className={styles.accountActions}>
-                {index !== 0 && account.apiKeyEnv !== BROWSER_LOGIN_REF && (
+                {account.apiKeyEnv !== config?.apiKeyEnv && account.apiKeyEnv !== BROWSER_LOGIN_REF && (
                   <Button disabled={!editable || busy} onClick={() => { select(account.apiKeyEnv) }}>
                     设为当前
                   </Button>

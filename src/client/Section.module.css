@@ -181,11 +181,11 @@
 .dashboardHeader { display:flex; align-items:center; gap:12px; padding:12px 14px; border:1px solid var(--ods-border); border-radius:var(--ods-radius); background:var(--ods-surface); }
 .dashboardIdentity { display:flex; flex-direction:column; min-width:0; gap:2px; flex:1; }
 .dashboardIdentity strong { font-size:14px; overflow-wrap:anywhere; }
-.tabs { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; padding:4px; border-radius:var(--ods-radius-sm); background:var(--ods-sunken); border:1px solid var(--ods-border); }
-.tab { border:1px solid transparent; background:transparent; color:var(--ods-text-2); font:inherit; font-size:13px; min-height:36px; padding:6px 4px; border-radius:6px; cursor:pointer; }
-.tab:hover { background:var(--ods-hover); color:var(--ods-text); }
-.tabActive { background:var(--ods-surface); color:var(--ods-text); border-color:var(--ods-border); font-weight:600; }
-.tab:focus-visible { outline:2px solid var(--ods-accent); outline-offset:2px; }
+.tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:4px; border-radius:var(--dsw-radius-lg,16px); background:var(--dsw-alias-bg-module-platform,var(--ods-sunken)); }
+.tab { border:0.5px solid transparent; background:transparent; color:var(--ods-text-2); font:inherit; font-size:14px; line-height:20px; height:34px; padding:0 12px; border-radius:var(--dsw-radius-md,12px); cursor:pointer; }
+.tab:hover { color:var(--ods-text); }
+.tabActive { background:var(--ods-surface-2); color:var(--ods-text); border-color:var(--dsw-alias-border-l3); font-weight:600; }
+.tab:focus-visible { outline:none; text-decoration:underline; text-underline-offset:4px; }
 .tabPanel { display:flex; flex-direction:column; gap:12px; min-width:0; }
 .tabPanel[hidden] { display:none !important; }
 @media(max-width:440px) { .tab { font-size:12px; } .dashboardHeader { gap:8px; padding:10px; } }
@@ -193,3 +193,8 @@
 .secondaryDetails { border:1px solid var(--ods-border); border-radius:var(--ods-radius); padding:12px 14px; color:var(--ods-text-2); font-size:13px; }
 .secondaryDetails > summary { cursor:pointer; color:var(--ods-text); font-weight:500; }
 .secondaryDetails[open] > summary { margin-bottom:12px; }
+
+.syncStats { display:grid; grid-template-columns:repeat(auto-fit,minmax(90px,1fr)); gap:12px; }
+.syncStats > div { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.syncStats span { font-size:12px; color:var(--ods-text-2); }
+.syncStats strong { font-size:18px; font-variant-numeric:tabular-nums; font-weight:600; }

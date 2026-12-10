@@ -29,6 +29,17 @@ const PROTOCOL: Record<ProtocolId, string> = {
   chat: 'openai-completions', responses: 'openai-responses', anthropic: 'anthropic-messages',
 }
 
+/** Same population for UI and native profile; never count image-generation rows. */
+export function eligibleNativeModels(config: OpenDesignConfig | undefined) {
+  const catalog=catalogForConfig(config)
+  if(config===undefined||catalog?.source!=='gateway'||catalog.accountRef!==config.apiKeyEnv)return []
+  return catalogRowsOf(catalog).filter(row=>!row.imageGeneration&&permitsModel(config,row.id))
+}
+export function selectedNativeModels(config: OpenDesignConfig | undefined) {
+  const enabled=config?.enabledModels??parseEnabledModels(config?.enabledModelsJson)
+  return eligibleNativeModels(config).filter(row=>!enabled.length||enabled.includes(row.id))
+}
+
 /** A registry profile belongs to exactly the selected account and one wire protocol.
  * An absent live catalog never creates an inferred or seed model route.
  */
@@ -36,9 +47,8 @@ export function nativeProfileOf(config: OpenDesignConfig, ref: string, binding?:
   const catalog = catalogForConfig(config)
   if (!config.enabled || catalog?.source !== 'gateway' || catalog.accountRef !== config.apiKeyEnv) return undefined
   if (browserAccount(config) && (binding === undefined || catalog.coverage?.binding !== binding)) return undefined
-  const enabled = config.enabledModels ?? parseEnabledModels(config.enabledModelsJson)
   const overrides = config.modelParams ?? parseModelParams(config.modelParamsJson)
-  const rows = catalogRowsOf(catalog).filter(row => !row.imageGeneration && permitsModel(config,row.id) && (!enabled.length || enabled.includes(row.id)))
+  const rows = selectedNativeModels(config)
   if (!rows.length) return undefined
   const protocols = new Set(rows.map(row => protocolForModel(config.protocol,overrides[row.id],row.metadata)))
   if (protocols.size !== 1) throw new Error('当前模型使用不同的协议；DSH 原生厂商仅支持同一显式协议，请统一协议后同步')

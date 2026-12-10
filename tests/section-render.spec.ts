@@ -81,10 +81,10 @@ describe('settings section', () => {
       '启用 OpenDesign Go',
       '在输入框下方显示额度',
       '账号',
-      '模型管理',
+      '订阅模型',
       '订阅额度',
       '额度来源',
-      '路由状态',
+      '原生厂商同步',
     ]) {
       expect(html).toContain(heading)
     }
@@ -158,7 +158,7 @@ describe('settings section', () => {
     // 14, so the page now trusts its own catalog and says the cache is behind.
     const stale = render({
       ...BASE,
-      catalogJson: JSON.stringify({ source: 'gateway', ids: ['deepseek-v4.1-flash', 'kimi-k2.7-code'], scope: catalogScope(BASE) }),
+      catalogJson: JSON.stringify({ source: 'gateway', ids: ['deepseek-v4.1-flash', 'kimi-k2.7-code'], scope: catalogScope(BASE), accountRef:BASE.apiKeyEnv }),
       diagnosticsJson: JSON.stringify({
         registered: true,
         enabled: true,
@@ -168,11 +168,11 @@ describe('settings section', () => {
         asOf: '2026-10-20T15:40:17.194Z',
       }),
     } as unknown as OpenDesignConfig)
-    expect(stale).toContain('网关目录 2 个')
-    expect(stale).toContain('宿主缓存的是 12 个')
+    expect(stale).toContain('网关目录')
+    expect(stale).toContain('预计注入 2 个，宿主已报告 12 个')
 
     // With no report at all there is nothing stale to mention.
-    expect(render(BASE)).toContain('宿主尚未上报路由状态')
+    expect(render(BASE)).toContain('正在等待宿主同步状态')
   })
 })
 
@@ -189,7 +189,7 @@ it('renders exactly three standalone tabs with overview selected and two hidden 
 
 it('does not present a previous account or switch state as the current route', () => {
   const html = render({ ...BASE, enabled: true, apiKeyEnv: 'OPENDESIGN_ACCOUNT_2', diagnosticsJson: JSON.stringify({ registered: false, enabled: false, credentialResolved: true, triedRef: 'OPENDESIGN_ACCOUNT_1', modelCount: 0 }) })
-  expect(html).toContain('旧路由诊断与当前开关或账号不一致')
+  expect(html).toContain('账号或开关已变化，等待当前配置同步')
   expect(html).not.toContain('开关是关的')
 })
 
@@ -222,4 +222,13 @@ it('does not invent a five-hour quota when the actual plan only returns a weekly
   expect(html).not.toContain('5 小时额度')
   expect(html).not.toContain('照此速率')
   expect(html).toContain('复制诊断')
+})
+
+it('does not mistake 14 selected models out of a 59-model directory for stale native sync',()=>{
+  const ids=Array.from({length:59},(_,i)=>'probe-'+i)
+  const chosen=ids.slice(0,14)
+  const html=render({...BASE,enabledModelsJson:JSON.stringify(chosen),catalogJson:JSON.stringify({source:'gateway',ids,scope:catalogScope(BASE),accountRef:BASE.apiKeyEnv}),diagnosticsJson:JSON.stringify({registered:true,enabled:true,credentialResolved:true,triedRef:BASE.apiKeyEnv,modelCount:14})})
+  expect(html).toContain('已选模型与 DSH 原生厂商数量一致')
+  expect(html).not.toContain('等待同步完成')
+  expect(html).not.toContain('宿主缓存的是')
 })
