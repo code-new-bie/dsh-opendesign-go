@@ -243,7 +243,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
    * would never fire — the throttle is what keeps a 60-second poll from becoming
    * 1,440 profile-level file locks a day.
    */
-  let pendingUsage: { source: string; snapshot: UsageSnapshot } | undefined
+  let pendingUsage: { source: string; snapshot: UsageSnapshot; read: number } | undefined
   /** Most recent reading that carried numbers, and the source it belongs to. */
   let lastGoodUsage: { readonly source: string, readonly snapshot: UsageSnapshot } | undefined
 
@@ -268,6 +268,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   ].join('|')
 
   let latestUsageRead = 0
+  let latestUsageResult = 0
   const usageThrottle = createThrottle({
     intervalMs: PUBLISH_MIN_INTERVAL_MS,
     clock: systemClock,
@@ -282,9 +283,9 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       // Refusals are left to the next poll: this field is republished by the
       // quota timer, so a missed write costs one interval rather than sticking.
       const json = JSON.stringify(snapshot)
-      const reading = latestUsageRead
+      const reading = pending.read
       void usageRetry.publish(() => ({fingerprint:json,json}), value =>
-        reading === latestUsageRead && pending.source === usageSource(current()) ? write('usageJson',value) : Promise.resolve(false))
+        reading === latestUsageResult && pending.source === usageSource(current()) ? write('usageJson',value) : Promise.resolve(false))
     },
   })
   ctx.effect(() => () => { usageThrottle.dispose() })
@@ -313,12 +314,13 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     const config = current()
     const source = usageSource(config)
     const read = ++latestUsageRead
-    usageRetry.dispose()
     let snapshot: UsageSnapshot
     if (browserAccount(config)) {
       // Both reads use the same captured grant; never borrow desktop quota.
       const grant = await browserGrantFor(browserStore, config)
-      snapshot = await readBrowserQuota(grant)
+      const cached = catalogForConfig(config)?.coverage
+      const model = grant && cached?.binding === grant.binding ? Object.keys(cached.models).find(id => coverageOf(cached,id)==='included') : undefined
+      snapshot = await readBrowserQuota(grant,undefined,model)
       if ((await browserGrantFor(browserStore,current()))?.binding !== grant?.binding) return undefined
       if (grant) snapshot = {...snapshot, deviceBinding:grant.binding}
     } else if (config.useVelaCredential) {
@@ -357,7 +359,9 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     // finished. They differ when a failure kept the previous numbers, and the
     // page settles its refresh button on this one.
     snapshot = { ...snapshot, attemptedAt: new Date().toISOString() }
-    pendingUsage = { source, snapshot }
+    latestUsageResult = read
+    usageRetry.dispose()
+    pendingUsage = { source, snapshot, read }
     usageThrottle.request(options.force === true)
     ctx.logger.info(`llm-opendesign-go: quota ${usage.describe(snapshot)}`)
     return snapshot
