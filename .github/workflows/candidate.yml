@@ -42,6 +42,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - name: Verify committed distribution before rebuilding
+        if: runner.os == 'Linux' && (github.ref == 'refs/heads/main' || github.event_name == 'pull_request')
+        run: npm run check:dist
       - run: npm run compile
       - run: npm run test:ci
       - if: runner.os == 'Linux'
