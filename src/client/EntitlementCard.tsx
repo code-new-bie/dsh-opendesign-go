@@ -56,14 +56,15 @@ export function EntitlementCard({ form, config, editable }: {
     const excluded = ids.filter(id => coverageOf(coverage,id) === 'not-included').length
     const cachedCount = ids.filter(id => coverageOf(coverage,id) !== 'unknown' && coverage?.retryIds?.includes(id)).length
     const verified = ids.flatMap(id => { const time = coverageTime(coverage,id); return coverageOf(coverage,id) !== 'unknown' && time ? [time] : [] }).sort()
-    return <Card title="真实套餐权益" description="由当前浏览器授权账号的账单预检逐模型核实；仅允许套餐覆盖模型。" actions={<Button disabled={!editable || busy} onClick={() => { void form.set('refreshNonce',String(Date.now())) }}>刷新权益</Button>}>
+    return <Card title="真实套餐权益" description="仅开放当前套餐已核实覆盖的模型。" actions={<Button disabled={!editable || busy} onClick={() => { setBusy(true); setNotice(''); void form.set('refreshNonce',String(Date.now())).then(ok=>setNotice(ok===false?'宿主拒绝刷新':'已请求刷新，结果由宿主上报')).catch(()=>setNotice('刷新请求失败')).finally(()=>setBusy(false)) }}>刷新权益</Button>}>
       <Hint>订阅档位：{coverageFresh(coverage) ? coverage.tier ?? '未确认' : '未确认'} · 套餐覆盖 {included} · 非覆盖 {excluded} · 未核实 {ids.length-included-excluded}</Hint>
-      <Hint>每 30 分钟增量刷新；单模型缓存最长 24 小时，过期未确认则拦截。</Hint>
-      {coverage && <Hint>最近查询：{coverage.checkedAt} · {coverage.status === 'invalid' ? '已失效' : coverage.status === 'partial' ? '部分失败，自动重试' : '查询完成'}{cachedCount > 0 ? ' · 复用 '+cachedCount+' 个有效缓存' : ''}</Hint>}
-      {verified[0] && <Hint>最早有效核验：{verified[0]}</Hint>}
+      <Hint>自动刷新 30 分钟 · 缓存最长 24 小时</Hint>
+      {coverage && <Hint>最近查询：{new Date(coverage.checkedAt).toLocaleString()} · {coverage.status === 'invalid' ? '已失效' : coverage.status === 'partial' ? '部分失败，自动重试' : '查询完成'}{cachedCount > 0 ? ' · 复用 '+cachedCount+' 个有效缓存' : ''}</Hint>}
+      {notice && <Hint>{notice}</Hint>}
+      {cachedCount > 0 && verified[0] && <Hint>最早有效缓存：{new Date(verified[0]).toLocaleString()}</Hint>}
       {(catalog?.error || coverage?.error) && <Hint>{catalog?.error ?? coverage?.error}</Hint>}
       {!coverageFresh(coverage) && <Hint>尚无有效权益，未核实模型不会发送请求。</Hint>}
-      <Hint>套餐覆盖不保证余额充足或无额外扣费；实际资金来源由服务端决定。官方名单只用于手动 Key 账号的参考筛选。</Hint>
+      <Hint>套餐覆盖不等于免扣费；余额不足时服务端可能改用钱包。</Hint>
     </Card>
   }
   return (
