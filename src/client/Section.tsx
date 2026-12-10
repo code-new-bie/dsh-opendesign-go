@@ -25,7 +25,7 @@ import { catalogForConfig } from '../catalog.ts'
 import { QuotaCard } from './QuotaCard.tsx'
 import { BillingCard } from './BillingCard.tsx'
 import { parseBaseline, parsePlanOverrides, planOf } from '../plans.ts'
-import { parseForkVersionLine, forkVersionStateOf, FORK_RELEASES_URL } from '../update-check.ts'
+import { parseForkVersionLine, forkVersionStateOf, FORK_RELEASES_URL, fetchForkRelease, forkSnapshotOf } from '../update-check.ts'
 import { relativeTime } from './usage-format.ts'
 import { explainRouteProblem, modelCountOf } from './route-explanation.ts'
 import { UsageCard } from './UsageCard.tsx'
@@ -110,7 +110,12 @@ export function OpenDesignSection({
   // Version snapshot written by the startup check. An empty field means the
   // check has not run or its write was refused, and that reads as "unknown" —
   // never as "up to date". Telling those apart is the point of this line.
-  const versionLine = useMemo(() => parseForkVersionLine(value?.updateJson), [value?.updateJson])
+  const [manualVersionJson, setManualVersionJson] = useState<string | undefined>(undefined)
+  const [checkingVersion, setCheckingVersion] = useState(false)
+  const [upgrading, setUpgrading] = useState(false)
+  const [confirmVersion, setConfirmVersion] = useState<string | undefined>(undefined)
+  const [updateOutcome, setUpdateOutcome] = useState<UpdateOutcome | undefined>(undefined)
+  const versionLine = useMemo(() => parseForkVersionLine(manualVersionJson ?? value?.updateJson), [manualVersionJson, value?.updateJson])
   const versionState = forkVersionStateOf(versionLine)
   const checkedAt = versionLine.checkedAt === undefined ? undefined : Date.parse(versionLine.checkedAt)
   const checkedAgo = relativeTime(versionLine.checkedAt)
@@ -362,6 +367,22 @@ export function OpenDesignSection({
             : versionState === 'current' ? '已是最新' : '无法检查更新'}
         </span>
         <a className={styles.link} href={FORK_RELEASES_URL} target="_blank" rel="noreferrer noopener">查看 Fork 发布</a>
+        <Button disabled={checkingVersion || upgrading} onClick={() => {
+          setCheckingVersion(true); setConfirmVersion(undefined); setUpdateOutcome(undefined)
+          void fetchForkRelease().then(version => setManualVersionJson(forkSnapshotOf(version))).finally(() => setCheckingVersion(false))
+        }}>{checkingVersion ? '检查中…' : '检查更新'}</Button>
+        {versionState === 'outdated' && versionLine.github !== undefined && <Button variant="primary" disabled={checkingVersion || upgrading} onClick={() => setConfirmVersion(versionLine.github)}>升级到 v{versionLine.github}</Button>}
+        {confirmVersion !== undefined && <div className={styles.versionFoot}>
+          请先保存会话并备份 Profile 配置。支持 Git 原生升级的宿主会尝试恢复失败的旧版本；旧宿主或本地包不会自动卸载。
+          <Button variant="primary" disabled={upgrading} onClick={() => {
+            const target = confirmVersion
+            setConfirmVersion(undefined); setUpgrading(true); setUpdateOutcome(undefined)
+            void installFromGithub(target).then(setUpdateOutcome).finally(() => setUpgrading(false))
+          }}>确认升级</Button>
+          <Button disabled={upgrading} onClick={() => setConfirmVersion(undefined)}>取消</Button>
+        </div>}
+        {upgrading && <span role="status" className={styles.versionFoot}>宿主正在执行升级，请勿重复操作。</span>}
+        {updateOutcome && <span role="status" className={styles.versionFoot}>{updateOutcome.message}</span>}
         {versionLine.stale && versionLine.writtenBy !== undefined && (
           <span className={styles.versionFoot}>
             快照由 {versionLine.writtenBy} 写入，远端数字暂不可用

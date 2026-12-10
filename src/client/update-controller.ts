@@ -28,7 +28,7 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only: pulls the client Remote Context merge (ctx.remote).
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import { PACKAGE_NAME } from '../update-check.ts'
+import { PACKAGE_NAME, FORK_REPOSITORY, compareVersions, fetchForkInstallRelease } from '../update-check.ts'
 
 /** One sentence describing what happened, plus whether it succeeded. */
 export type UpdateOutcome =
@@ -75,6 +75,7 @@ interface UpdateResult {
   readonly to: string
   readonly step: 'check' | 'remove' | 'install' | 'enable' | 'restore'
   readonly result: ChangeResult
+  readonly restore?: ChangeResult
 }
 
 /** The fields of `PluginChangeResult` this page reads. */
@@ -108,6 +109,7 @@ interface ChangeResult {
  * which is why the signatures below spell the slots out.
  */
 interface PluginManagerRemote {
+  listBundles(): Promise<RemoteResult<readonly { name: string; source?: string; version?: string; update?: string }[]>>
   listVersions(
     name: string,
     options: { registry?: string | null } | undefined,
@@ -115,7 +117,7 @@ interface PluginManagerRemote {
   updateBundle(
     name: string,
     version: string,
-    options: { registry?: string | null, requestId?: string } | undefined,
+    options: { registry?: string | null, requestId?: string, spec?: string } | undefined,
   ): Promise<RemoteResult<UpdateResult>>
   removeBundle(name: string): Promise<RemoteResult<ChangeResult>>
   installBundle(
@@ -169,7 +171,7 @@ function appliedText(change: ChangeResult, version: string | undefined): UpdateO
  * @returns the outcome.
  */
 export function changeOutcome(change: ChangeResult, version?: string): UpdateOutcome {
-  if (change.application === 'failed' || change.application === 'cancelled') {
+  if (change.application !== 'applied' && change.application !== 'restart-required') {
     return { ok: false, message: refusalText(change) }
   }
   return appliedText(change, version)
@@ -186,13 +188,14 @@ export function changeOutcome(change: ChangeResult, version?: string): UpdateOut
  */
 export function updateBundleOutcome(update: UpdateResult): UpdateOutcome {
   const change = update.result
-  if (change.application !== 'failed' && change.application !== 'cancelled') {
+  if (change.application === 'applied' || change.application === 'restart-required') {
     return appliedText(change, update.to)
   }
   const reason = refusalText(change)
   if (update.step === 'check') return { ok: false, message: `装不上 ${update.to}：${reason}` }
   if (update.step === 'remove') return { ok: false, message: `卸载 ${update.from} 失败，未做改动：${reason}` }
-  return { ok: false, message: `更新到 ${update.to} 失败，已恢复 ${update.from}：${reason}` }
+  const restored = update.restore?.application === 'applied' || update.restore?.application === 'restart-required'
+  return { ok: false, message: restored ? `更新到 ${update.to} 失败，已恢复 ${update.from}：${reason}` : `更新到 ${update.to} 失败，未确认旧版恢复，请在 DSH 插件管理中检查：${reason}` }
 }
 
 /**
@@ -205,24 +208,50 @@ export function updateBundleOutcome(update: UpdateResult): UpdateOutcome {
  * @param ctx - client root context that has already been granted `remote`.
  * @returns the executors, a stage reader, and a promise settling when injected.
  */
-export function updateCommands(ctx: ClientContext): {
+export function updateCommands(ctx: ClientContext, fetchImpl: typeof fetch = fetch): {
   updateFromNpm: RunUpdate
   installFromGithub: RunUpdate
   state: UpdateChannelState
   ready: PromiseLike<unknown>
 } {
-  // Keep the profile untouched until a separately published and verified fork
-  // installer is selected by the user. The upstream registry uses this same
-  // package name and cannot safely restore a fork build.
-  void ctx
-  const manual: RunUpdate = async () => ({
-    ok: false,
-    message: 'Fork 仅支持从独立发布页手动安装，不会卸载现有版本或切换至上游 npm。',
+  let manager: PluginManagerRemote | undefined
+  let stage = '等待宿主'
+  let busy = false
+  const ready = ctx.inject(['remote.pluginManager'], scope => {
+    manager = scope.remote.pluginManager as unknown as PluginManagerRemote
+    stage = 'GitHub 独立更新'
+    scope.effect?.(() => () => { manager = undefined; stage = '等待宿主' })
   })
-  return {
-    updateFromNpm: manual,
-    installFromGithub: manual,
-    state: () => 'Fork 手动安装',
-    ready: Promise.resolve(),
+  const manual: RunUpdate = async () => ({ ok:false, message:'Fork 不使用上游 npm 更新。' })
+  const installFromGithub: RunUpdate = async version => {
+    if (busy) return {ok:false,message:'已有升级操作正在进行'}
+    if (!manager || typeof manager.listBundles !== 'function') return {ok:false,message:'宿主不支持安全 Git 升级，请使用独立发布页安装包。'}
+    busy = true
+    try {
+      stage = '检查独立发布'
+      const release = await fetchForkInstallRelease(fetchImpl)
+      if (!release || release.version !== version) return {ok:false,message:'发布版本已变更或无法验证，请重新检查。'}
+      const bundles = unwrap(await manager.listBundles())
+      const bundle = bundles.find(b => b.name === PACKAGE_NAME)
+      // DSH 0.2.2-rc.1+ advertises git replacement; local archives and registry
+      // installs must be migrated explicitly, never removed by this page.
+      const source = bundle?.source ?? ''
+      const prefixes = ['github:', 'git+https://github.com/', 'https://github.com/', 'git+ssh://git@github.com/', 'git@github.com:']
+      const pinned = prefixes.some(prefix => ['', '.git'].some(suffix => {
+        const base = prefix + FORK_REPOSITORY + suffix + '#'
+        return source.startsWith(base) && /^[a-f0-9]{40}$/u.test(source.slice(base.length))
+      }))
+      if (bundle?.update !== 'git' || !pinned || !bundle.version || !/^\d+\.\d+\.\d+$/u.test(bundle.version)) {
+        return {ok:false,message:'当前安装不是支持原生升级的 Fork 固定 Git 版本。请先备份配置，按发布页迁移；不会自动卸载。'}
+      }
+      if (compareVersions(release.version,bundle.version) <= 0) return {ok:false,message:'目标版本不比当前安装更新。'}
+      stage = '宿主执行升级'
+      const result = unwrap(await manager.updateBundle(PACKAGE_NAME, release.version, {spec:release.spec}))
+      if (result.to !== release.version || result.from !== bundle.version) return {ok:false,message:'宿主返回版本不一致，请在插件管理中核对。'}
+      return updateBundleOutcome(result)
+    } catch {
+      return {ok:false,message:'升级结果未确认，请在插件管理中核对当前版本；不要重复卸载。'}
+    } finally { busy = false; stage = 'GitHub 独立更新' }
   }
+  return {updateFromNpm:manual,installFromGithub,state:()=>stage,ready}
 }

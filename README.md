@@ -19,9 +19,9 @@
 
 | 功能 | 说明 |
 | --- | --- |
-| 接入 Go 套餐 | 注册一个 `dsh-opendesign-go` provider，提供 Design Plan 的 14 个模型 |
+| 接入 Go 套餐 | 注册一个 `dsh-opendesign-go` provider，动态读取网关目录并按所选套餐规则过滤 |
 | 三条接口协议 | 同一网关的 `chat/completions`、`responses` 与 Anthropic `messages` 可切换，默认第一条；Responses 只返回被改写的思考摘要 |
-| 一键更新 | 设置页直接调插件的更新通道：主路径走 npm registry，另有「从 GitHub 装」作为兜底 |
+| 独立升级 | GitHub Release 固定提交；支持的宿主使用原生 Git 更新，旧安装按指南迁移 |
 | 用量统计 | 记录每次经本插件发出的请求，按模型汇总输入/输出/缓存 token，并按各厂商公开单价估算成本 |
 | 额度读取 | 勾选后调用本机 OpenDesign 桌面端自带的 `vela` 命令行，读取真实的 5 小时 / 7 天额度窗口 |
 | 输入框额度条 | 选中本插件的模型时，会话输入框旁出现一枚胶囊，显示 5 小时与 7 天的**剩余**百分比，点开可看倒计时、钱包余额与刷新 |
@@ -97,40 +97,22 @@ CI 有五个作业：Windows 与 Ubuntu 各跑 Node 24 和 22.19，加一个独�
 
 ## 安装
 
-这是 DSH 插件，需要 DSH 桌面端 `>= 0.2.0-rc.1`（见 `package.json` 的 `engines`）。
+本项目已独立开发。主分支包含对应的预编译产物。**不要使用同名 npm 包或上游仓库。**
 
-**从 npm 安装（推荐）**，在 DSH 桌面端的插件管理界面里填包名：
+直接在 DSH 插件管理器输入：
 
-```
-dsh-opendesign-go
-```
-
-装完重启桌面端，在设置里打开「OpenDesign Go」分区。
-
-**非桌面端 profile**（例如 `web`）也可以用命令行：
-
-```bash
-dsh plugin --profile web add dsh-opendesign-go
+```text
+github:code-new-bie/dsh-opendesign-go
 ```
 
-升级到最新版：
+上述地址安装默认分支，不保证宿主将安装来源保存为固定提交。如果需要 DSH 原生一键升级，请选择下面的固定提交方案。
 
-```bash
-npm install -g dsh-opendesign-go@latest
-```
+- 需要固定版本与原生升级时（DSH 0.2.2-rc.1 及以上）：复制 [正式发布](https://github.com/code-new-bie/dsh-opendesign-go/releases) 的说明中完整的 `git+https://github.com/code-new-bie/dsh-opendesign-go.git#<40位提交>` 到 DSH 插件管理器。该提交含经 CI 构建的 lib，支持宿主原生 Git 升级。
+- 旧 DSH：下载发布中的 TGZ 和 SHA256SUMS，校验后通过 DSH 插件管理器安装本地包。
+- 已安装同名包的用户先备份 Profile，按 [安装与迁移指南](docs/install-upgrade.md) 处理，切勿直接覆盖或卸载运行中的插件。
+- 尚无公开 Release 时使用 [Actions 成功构建的候选 TGZ](https://github.com/code-new-bie/dsh-opendesign-go/actions)。不要把候选包当作稳定发布。
 
-设置页里也有两个更新按钮（见[更新](#更新)），不用记命令。
-
-### 为什么推荐 npm 而不是 GitHub
-
-npm 包把构建产物和依赖版本一起锁定。GitHub 方式也能用（填 `github:EliteOtaku/dsh-opendesign-go`），但有两个代价：
-
-- **依赖会更慢、更易受上游变动影响**：GitHub 安装走 git 解析，拿到的是默认分支 HEAD，不是某个固定版本。
-- **npm v12 起 git 依赖默认不再解析**。自 npm 12 起 `--allow-git` 默认为 `none`，除非显式允许，`github:` 形式的依赖会被跳过。npm 包不涉及这条限制。
-
-构建产物 `lib/` 同时提交在仓库里，所以两条路径都不需要在本机构建。
-
-> 桌面端的 `desktop` profile 由 Electron 应用独占管理：依赖和 `dsh.profile.bundles` 条目是分开落地的，命令行 `dsh plugin add` 只写其中一部分，结果通常是一半安装（启动报 `cannot resolve profile bundle`，或者插件静默不加载）。所以 desktop profile 请用插件管理界面，不要用命令行。
+桌面端使用其自带插件管理器。非桌面端可将上述仓库地址、发布中的固定 Git spec 或绝对 TGZ 路径交给 `dsh plugin --profile web add`，目标 Profile 按实际情况替换。
 
 ## 配置
 
@@ -221,29 +203,13 @@ Responses 那边有四处字段名不同，插件各自做了投影，不需要�
 
 ## 更新
 
-设置页在发现新版本时会显示一张更新卡片，两个按钮：
+在 OpenDesign Go 独立设置页的「高级」中检查更新，确认版本后执行升级。仅当宿主明确支持 Git 替换、当前插件来自本仓库的固定提交且目标为更高的已公开 Release 时才调用 `pluginManager.updateBundle`；不自行调用卸载，不从原作者 npm 恢复，不关闭 pnpm 安全策略。
 
-- **一键更新**（主路径）：走 npm registry，与桌面端插件管理界面同一条 Host 通道（`remote.pluginManager.updateBundle`）。它会先做版本检查，失败时由 Host 自己把旧版装回来。
-- **从 GitHub 装**（兜底）：从仓库标签安装（`github:EliteOtaku/dsh-opendesign-go#vX.Y.Z`）。Host 不允许安装一个 profile 里已有的包名，所以这条路会**先卸载再安装**；本插件在安装失败时会把原版本装回去，并把结果如实写在卡片上。
-
-两个按钮各自只在对应来源有更新时出现：npm 的发布与仓库的标签可能不同步（先打标签后发布是常态），少一个来源就少一个按钮，而不是给一个无版本可装的按钮。
-
-失败原因直接显示在卡片上，最常见的两种：
-
-- **版本刚发布，被 pnpm 拦下**：`ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`。pnpm 11 拒装发布不久的新版本，几小时后再点即可，或由管理员把该版本加进 `pnpm-workspace.yaml` 的白名单。
-- **版本要求的 DSH 比当前运行版本高**：插件管理界面里能看到具体缺哪一项要求。
-
-`restart-required` 会明确写成「已装好 X，重启 DSH 后生效」——文件落地和运行中的宿主换掉模块是两件事，把它显示成「已更新」会让人以为已经在用新版。
-
-非桌面端的 profile（例如 `web`）仍然只有命令行：
-
-```bash
-dsh plugin --profile web add dsh-opendesign-go@latest
-```
+失败后是否恢复以宿主实际报告为准。若显示需重启，保存会话后重启 DSH。旧宿主、本地包或 npm 来源的迁移步骤见 [安装与升级指南](docs/install-upgrade.md)。
 
 ## 模型
 
-模型列表来自网关的 `GET {baseURL}/models`，该端点按账号额度等级返回：Go 拿到 14 个 Design Plan 模型，Plus / Pro / Max 拿到各自档位的额外模型。默认参数取自各厂商文档，可在设置页逐项覆盖；插件未收录的新模型使用通用默认值并标注「参数未收录」。
+模型列表来自网关的 `GET {baseURL}/models`，该端点返回网关目录，不等同于套餐权益；插件支持公开套餐名单筛选。默认参数取自各厂商文档，可在设置页逐项覆盖；插件未收录的新模型使用通用默认值并标注「参数未收录」。
 
 | 模型 | ID | 上下文 | 输出上限 | 图片输入 |
 | --- | --- | --- | --- | --- |
