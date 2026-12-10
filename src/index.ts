@@ -838,8 +838,8 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   })
   // Use the original custom-provider settings path on both RC and Alpha hosts.
   ctx.inject(['settings'],(child)=>{
-    const settings=child.settings as unknown as NativeSettings
-    if(typeof settings.describe!=='function'||typeof settings.mutate!=='function') return
+    const settings=child.get('settings') as NativeSettings | undefined
+    if(settings===undefined||typeof settings.describe!=='function'||typeof settings.mutate!=='function') return
     nativeSettings=settings
     if(!pendingCatalog||!current().enabled) announceModelChanges()
     child.effect(()=>()=>{if(nativeSettings===settings)nativeSettings=undefined})
