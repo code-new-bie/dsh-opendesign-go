@@ -41,3 +41,23 @@ describe('browser device quota',()=>{
     expect(await readBrowserQuota(grant,fixture(current,{...preflight,workspaceId:'other'}) as unknown as typeof fetch)).toMatchObject({errorKind:'response',windows:[]})
   })
 })
+
+it('uses model-scoped preflight only with a verified model when aggregate windows are missing',async()=>{
+  const f=vi.fn(async(url:string)=>{
+    if(url.endsWith('/workspaces/current'))return reply(current)
+    if(url.endsWith('/billing/summary'))return reply({creditsPerUsd:10000})
+    if(url.endsWith('/billing/preflight'))return reply({...preflight,codingPlan:{...plan,windows:[]}})
+    if(url.endsWith('/billing/preflight?modelId=deepseek-v4.1-flash'))return reply({...preflight,modelId:'deepseek-v4.1-flash',modelCovered:true,funding:'coding_plan',generatedAt:new Date().toISOString()})
+    throw Error('unexpected URL')
+  })
+  const s=await readBrowserQuota(grant,f as unknown as typeof fetch,'deepseek-v4.1-flash')
+  expect(s.windows).toHaveLength(1)
+  expect(s.deviceBinding).toBe(grant.binding)
+  expect(s.error).toBeUndefined()
+})
+it('does not try a model-scoped quota query after explicit authentication refusal',async()=>{
+  const f=fixture(current,new Response(null,{status:401}))
+  const s=await readBrowserQuota(grant,f as unknown as typeof fetch,'deepseek-v4.1-flash')
+  expect(s.errorKind).toBe('auth')
+  expect(f).toHaveBeenCalledTimes(3)
+})
