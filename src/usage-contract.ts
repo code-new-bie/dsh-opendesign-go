@@ -67,6 +67,8 @@ export interface UsageSnapshot {
   readonly error?: string
   readonly errorKind?: 'auth' | 'permission' | 'network' | 'response' | 'identity'
   readonly note?: string
+  /** Identifies a device reading without storing credentials. */
+  readonly deviceBinding?: string
   /**
    * When the last read was *attempted*, ISO timestamp.
    *
@@ -202,6 +204,7 @@ export function parseUsage(raw: string | undefined): UsageSnapshot | undefined {
     windows,
     ...(typeof row.error === 'string' ? { error: row.error } : {}),
     ...(typeof row.note === 'string' ? { note: row.note } : {}),
+    ...(typeof row.deviceBinding === 'string' && /^[a-zA-Z0-9-]{1,128}$/u.test(row.deviceBinding) ? {deviceBinding:row.deviceBinding} : {}),
     ...(['auth','permission','network','response','identity'].includes(String(row.errorKind)) ? { errorKind: row.errorKind as NonNullable<UsageSnapshot['errorKind']> } : {}),
     ...(typeof row.attemptedAt === 'string' ? { attemptedAt: row.attemptedAt } : {}),
   }
