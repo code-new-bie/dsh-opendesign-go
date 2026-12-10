@@ -189,3 +189,7 @@
 .tabPanel { display:flex; flex-direction:column; gap:12px; min-width:0; }
 .tabPanel[hidden] { display:none !important; }
 @media(max-width:440px) { .tab { font-size:12px; } .dashboardHeader { gap:8px; padding:10px; } }
+
+.secondaryDetails { border:1px solid var(--ods-border); border-radius:var(--ods-radius); padding:12px 14px; color:var(--ods-text-2); font-size:13px; }
+.secondaryDetails > summary { cursor:pointer; color:var(--ods-text); font-weight:500; }
+.secondaryDetails[open] > summary { margin-bottom:12px; }
