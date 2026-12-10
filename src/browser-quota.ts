@@ -94,7 +94,7 @@ export async function readBrowserQuota(grant: BrowserGrant | undefined, fetcher:
     const wallet: WalletSnapshot | undefined = balance===undefined ? undefined : {balanceUsd:balance,...(end?{subscriptionPeriodEnd:end}:{})}
     if (aggregateError && !wallet) throw aggregateError
     const note = !personal ? '团队或未知工作空间，钱包余额暂不显示' : billing.status==='rejected' || !wallet ? '钱包暂不可确认；套餐额度独立读取' : undefined
-    return {asOf,deviceBinding:grant.binding,tier:typeof plan?.tier==='string'?plan.tier:'',eligible:plan?.eligible===true||windows.length>0,windows,
+    return {asOf,deviceBinding:grant.binding,tier:typeof plan?.tier==='string'?plan.tier:'',eligible:typeof plan?.eligible==='boolean'?plan.eligible:windows.length>0,windows,
       ...(Number.isFinite(rate)&&rate>0?{creditsPerUsd:rate}:{}),...(wallet?{wallet}:{}),
       ...(note?{note}:{}),...(aggregateError?{error:aggregateError.message,errorKind:aggregateError.kind}:plan?.eligible!==false&&plan?.tier!==null&&!windows.length?{error:'套餐额度窗口暂不可确认',errorKind:'response' as const}:{})}
   } catch (e) {
