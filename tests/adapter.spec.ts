@@ -748,17 +748,19 @@ describe('OpenDesignAdapter.resolveModel', () => {
     const resolved = await adapterWith().resolveModel('dsh-opendesign-go', 'unreleased-model')
     expect(resolved.defaultMaxTokens).toBe(GENERIC_DEFAULTS.maxTokens)
     expect(resolved.inputModalities).toEqual(GENERIC_DEFAULTS.inputModalities)
-    expect(resolved.reasoning?.efforts.length).toBeGreaterThan(0)
+    expect(resolved.reasoning).toBeUndefined()
   })
 
-  it('reports the input budget, not the advertised window', async () => {
+  it('passes full combined context and independent output limits to the host', async () => {
     // The provider checks `input + max_tokens` against the window while the
     // harness only ever measures input. Reporting the advertised window makes
     // every compaction decision late by the output reservation, which is how a
     // conversation at 60% of the window was refused as too long.
     const resolved = await adapterWith().resolveModel('dsh-opendesign-go', MODEL)
-    expect(resolved.context?.contextWindow).toBe(750_000)
-    expect(resolved.defaultMaxTokens).toBe(250_000)
+    expect(resolved.context?.contextWindow).toBe(1_000_000)
+    expect(resolved.defaultMaxTokens).toBe(384_000)
+    expect(resolved.reasoning?.efforts.map(e=>e.id)).toEqual(['none','low','high','max'])
+    expect(resolved.reasoning?.defaultEffort).toBe('high')
   })
 })
 
