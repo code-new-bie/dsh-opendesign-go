@@ -1,0 +1,49 @@
+{
+  "format": 1,
+  "title": "OpenDesign Go 独立插件源",
+  "description": "CI verified Git distributions for OpenDesign Go. Native DSH plugin manager installation and upgrades.",
+  "plugins": [
+    {
+      "name": "dsh-opendesign-go",
+      "title": "OpenDesign Go",
+      "description": "OpenDesign 订阅模型、设备授权与额度管理",
+      "homepage": "https://github.com/code-new-bie/dsh-opendesign-go",
+      "repository": {
+        "url": "https://github.com/code-new-bie/dsh-opendesign-go"
+      },
+      "metadata": {
+        "keywords": [
+          "opendesign",
+          "coding plan",
+          "llm"
+        ]
+      },
+      "versions": [
+        {
+          "version": "0.1.34",
+          "publishTimestamp": 1796867601,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/code-new-bie/dsh-opendesign-go.git",
+            "commit": "ad451b64369db6aeb1d3b1d92e43f9a528be8e63"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.2"
+          }
+        },
+        {
+          "version": "0.1.33",
+          "publishTimestamp": 1796865740,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/code-new-bie/dsh-opendesign-go.git",
+            "commit": "b474cf4f8016efce05f31159e0fb72ec1fd6a51c"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.2"
+          }
+        }
+      ]
+    }
+  ]
+}
