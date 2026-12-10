@@ -585,14 +585,34 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     return tag !== undefined
   }
 
-  void (async () => {
-    if (await checkVersions()) return
-    versionRetryTimer = setTimeout(() => { void checkVersions() }, VERSION_RECHECK_MS)
-  })()
+  let versionBusy = false
+  let versionDisposed = false
+  let versionNonce = current().refreshNonce
+  const versionTick = async (): Promise<void> => {
+    if (versionBusy || versionDisposed) return
+    if (versionRetryTimer !== undefined) clearTimeout(versionRetryTimer)
+    versionBusy = true
+    let ok = false
+    try { ok = await checkVersions() } finally {
+      versionBusy = false
+      if (!versionDisposed) versionRetryTimer = setTimeout(() => { void versionTick() }, ok ? 30 * 60_000 : VERSION_RECHECK_MS)
+    }
+  }
+  ctx.effect(() => {
+    const watch = setInterval(() => {
+      const nonce = current().refreshNonce
+      if (nonce === versionNonce) return
+      versionNonce = nonce
+      if (nonce.startsWith('version:')) void versionTick()
+    }, FAST_WATCH_MS)
+    return () => { versionDisposed = true; clearInterval(watch); if (versionRetryTimer !== undefined) clearTimeout(versionRetryTimer) }
+  })
+  void versionTick()
 
   /** Configuration inputs that call for a fresh reading. */
-  const quotaKey = (config: OpenDesignConfig): string =>
-    JSON.stringify([usageSource(config), config.refreshNonce])
+  const quotaKey = (config: OpenDesignConfig): string => usageSource(config)
+  let lastQuotaNonce = current().refreshNonce
+  const quotaRequested = (nonce: string): boolean => !/^(version|coverage|models):/u.test(nonce)
   let lastUsageKey = quotaKey(current())
   let retries = 0
   let nextQuotaRecovery = 0
@@ -600,7 +620,8 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   const tick = (force: boolean): void => {
     const config = current()
     const key = quotaKey(config)
-    const changed = key !== lastUsageKey
+    const changed = key !== lastUsageKey || (config.refreshNonce !== lastQuotaNonce && quotaRequested(config.refreshNonce))
+    lastQuotaNonce = config.refreshNonce
     if (changed) {
       lastUsageKey = key
       retries = 0
@@ -637,7 +658,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     }
     const watch = setInterval(() => {
       const config = current()
-      if (quotaKey(config) === lastUsageKey) return
+      if (quotaKey(config) === lastUsageKey && (config.refreshNonce === lastQuotaNonce || !quotaRequested(config.refreshNonce))) { lastQuotaNonce = config.refreshNonce; return }
       // A change is the user waiting on a result: read now rather than at the
       // next scheduled tick.
       if (timer !== undefined) {
@@ -1024,17 +1045,19 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   // settings change. Poll the existing in-memory config, not the network.
   const routeKey = (): string => {
     const c = current()
-    return JSON.stringify([c.enabled, catalogScope(c), c.refreshNonce, strictEntitlements(c)])
+    return JSON.stringify([c.enabled, catalogScope(c), strictEntitlements(c)])
   }
   ctx.effect(() => {
     let previous = routeKey()
+    let routeNonce = current().refreshNonce
     let refreshedAt = Date.now()
     const timer = setInterval(() => {
       announceModelChanges()
       const next = routeKey()
       const now = Date.now()
       const config = current()
-      const changed = next !== previous
+      const changed = next !== previous || (routeNonce !== config.refreshNonce && !/^(quota|version):/u.test(config.refreshNonce))
+      routeNonce = config.refreshNonce
       if (!changed && (!config.enabled || (browserAccount(config) ? now < nextBrowserRefreshAt : now - refreshedAt < 300_000))) return
       previous = next
       refreshedAt = now
