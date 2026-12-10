@@ -34,13 +34,15 @@ export async function readModelCoverage(
   const cache = reuseCoverage(previous,unique,grant.binding,now)
   const {models,verifiedAt} = cache
   const pending = new Set(targets)
+  const failures: Record<string,string> = Object.create(null)
+  for (const id of targets) failures[id]='not-started'
   const invalid = (error: string): CoverageSnapshot => ({
     checkedAt,binding:grant.binding,models:Object.fromEntries(unique.map(id=>[id,'unknown' as const])),
     verifiedAt:{},retryIds:unique,status:'invalid',error,
   })
   const snapshot = (tier: string | undefined, error?: string): CoverageSnapshot => ({
     checkedAt,binding:grant.binding,models,verifiedAt,retryIds:[...pending],
-    status: pending.size > 0 ? 'partial' : 'complete',
+    status: pending.size > 0 ? 'partial' : 'complete', failures,
     ...(tier === undefined ? {} : {tier}),
     ...(error === undefined ? {} : {error}),
   })
@@ -67,32 +69,34 @@ export async function readModelCoverage(
       if (id === undefined) break
       const url = `${BASE}/workspaces/${encodeURIComponent(grant.workspaceId)}/billing/preflight?modelId=${encodeURIComponent(id)}`
       const requestSignal = AbortSignal.any([deadline,AbortSignal.timeout(10_000)])
+      failures[id]='timeout'
       try {
         const response = await fetcher(url,{method:'GET',redirect:'error',credentials:'omit',headers:{authorization:`Bearer ${grant.controlKey}`,accept:'application/json'},signal:requestSignal})
         if (response.status === 401 || response.status === 403 || response.redirected || (response.url && response.url !== url)) { fatal = true; break }
-        if (!response.ok) { if (!transientHttp(response.status)) clear(id); continue }
+        if (!response.ok) { failures[id]=`http-${response.status}`; if (!transientHttp(response.status)) clear(id); continue }
         let value: unknown
-        try { value = await response.json() } catch { if (!requestSignal.aborted) clear(id); continue }
+        try { value = await response.json() } catch { if (!requestSignal.aborted) { failures[id]='invalid-json'; clear(id) }; continue }
         // A response that explicitly belongs to a different identity invalidates the entire batch.
         if (object(value) && ((value.workspaceId !== undefined && value.workspaceId !== grant.workspaceId) ||
           (value.workspaceMemberId !== undefined && value.workspaceMemberId !== grant.memberId) ||
           (object(value.codingPlan) && value.codingPlan.workspaceId !== undefined && value.codingPlan.workspaceId !== grant.workspaceId))) { fatal = true; break }
         const row = parsePreflight(value,grant,id)
-        if (!row) { clear(id); continue }
+        if (!row) { failures[id]='incompatible-response'; clear(id); continue }
         models[id] = row.coverage
         verifiedAt[id] = checkedAt
         confirmed.add(id)
         pending.delete(id)
+        delete failures[id]
         if (row.tier) tiers.add(row.tier)
         if (tiers.size > 1) { fatal = true; break }
-      } catch { /* Only transport errors keep old verification times. */ }
+      } catch { failures[id]=requestSignal.aborted?'timeout':'network' /* Only transport errors keep old verification times. */ }
     }
   }))
   if (signal.aborted || fatal) return invalid(signal.aborted ? '权益核验已取消' : '授权失效或权益身份/档位不一致，已清除权益')
   const tier = [...tiers][0] ?? cache.tier
   // A changed plan invalidates previous unrefreshed rows, even during an incremental retry.
   if (cache.tier && tier && cache.tier !== tier) {
-    for (const id of unique) if (!confirmed.has(id)) { clear(id); pending.add(id) }
+    for (const id of unique) if (!confirmed.has(id)) { clear(id); pending.add(id); failures[id]='tier-changed' }
   }
   return snapshot(tier,pending.size ? '部分权益未能核验；临时错误仅复用未过期的同身份缓存' : undefined)
 }
