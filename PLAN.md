@@ -1,6 +1,6 @@
 # dsh-opendesign-go 维护计划
 
-当前主线版本：v0.1.40，最低 DSH 0.2.2-rc.5。项目定位为轻量级 OpenDesign 自定义模型厂商自动配置插件。原始 v2 计划已被本架构替代，详见 [历史记录（v0.1.39 发布时保留的旧文档）](https://github.com/code-new-bie/dsh-opendesign-go/blob/b141b424f24a1b11d2e680bc944ef476e9a86f22/PLAN.md)。
+当前版本：v0.1.40；最低 DSH 0.2.2-rc.5。旧架构计划见 [历史记录（v0.1.39 发布时保留的旧文档）](https://github.com/code-new-bie/dsh-opendesign-go/blob/b141b424f24a1b11d2e680bc944ef476e9a86f22/PLAN.md)。
 
 ## 架构边界
 
@@ -20,16 +20,14 @@
 | 原有授权、额度、原生厂商展示 | 用户桌面截图确认 |
 | 真实推理及所有模型/协议/思考等级 | 尚需桌面验证 |
 | 官方 Coding Plan 常规倍率 | 2026-12-10 核对，未公布不推测 |
-| 正式发行 | v0.1.40 由 main 验证工作流发布 tag、Release、market 固定提交 |
+| 正式发行 | [v0.1.40](https://github.com/code-new-bie/dsh-opendesign-go/releases/tag/v0.1.40)，main CI、Release 与 market 发布通过 |
+| 自动化验证 | 55 个测试文件、590 项测试通过 |
+| 覆盖升级与实际网络同步耗时 | 待桌面验证 |
 
 不为测试主动发起付费探测。后续仅依据真实反馈修复 OpenDesign 专属缺口；旧适配器、账本等回归源码不进入正常运行链路，彻底移除须按依赖与测试证据单独审查。
 
 ## 发布与分支
 
-main 是唯一长期开发主线；market 是正式索引分支。功能分支和 dist/candidate-* 用于候选测试，验收合并后清理。已发布版本的标签、资产和市场固定提交不得改写。源码变更先更新 lib/、通过 CI 与宿主矩阵；文档变更不要求重发同一版本。
+`main` 与 `market` 为长期分支。候选分支验收合并后清理；正式标签、资产和市场固定提交不可改写。源码变更同步 `lib/` 并通过 CI 与宿主矩阵。文档变更不重发同一版本。详见 [发布流程](docs/install-upgrade.md#独立发布流程维护者)。
 
 参见 [迁移说明](docs/native-provider-migration.md)、[开发与排障](docs/development.md)、[安装与升级](docs/install-upgrade.md)。
-
-## v0.1.40
-
-简化 GitHub 安装入口；固定版本与市场可选。验证真实宿主重复安装机制，不绕过 HMR。增量模型同步复用新鲜权益、合并重复普通刷新、取消旧目录请求、最多 6 路核验及限流退让。候选 CI 已通过 55 个测试文件、590 项测试及两版宿主矩阵，预编译产物已同步；真实桌面覆盖升级与网络耗时仍待实测。

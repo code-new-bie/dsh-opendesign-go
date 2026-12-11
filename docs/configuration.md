@@ -1,6 +1,6 @@
-# 配置项参考（v0.1.39）
+# 配置项参考
 
-插件条目 ID：opendesign-go；设置命名空间：llm-opendesign-go；原生厂商 ID：dsh-opendesign-go。Schema 见 src/config.ts 与 src/config-contract.ts。通常在 DSH 设置页面修改即可。
+插件条目 ID：`opendesign-go`；设置命名空间：`llm-opendesign-go`；原生厂商 ID：`dsh-opendesign-go`。配置定义见 [`src/config.ts`](../src/config.ts) 和 [`src/config-contract.ts`](../src/config-contract.ts)，通常通过 DSH 设置修改。
 
 ## OpenDesign 专属配置
 
@@ -39,7 +39,7 @@
 | catalogJson | 当前账号范围的网关目录、权益与核验时间 |
 | usageJson | 最近官方额度快照，含非秘密身份范围及授权绑定 |
 | diagnosticsJson | 原生厂商是否注册、启用、凭据解析、实际模型数量及错误 |
-| refreshNonce | 刷新请求标识；quota: / coverage: / models: |
+| refreshNonce | 刷新请求标识：`quota:` 读取额度、`coverage:` 全量核验权益、`models:` 增量同步模型 |
 
 状态缓存由宿主负责，不应手动伪造。读取失败会保留明确允许的同身份旧读数并标记过期；诊断中实际注入数量和已选模型数量应按相同口径比较。原生厂商配置跨宿主重启保留。
 
@@ -47,11 +47,6 @@
 
 autoSwitch、requestTimeoutMs、streamIdleTimeoutMs、planOverrides、alignBaselineJson、recoveredEnabled、recoveredProviders、reportJson、updateJson 等兼容旧配置/历史实现的字段不再作为当前独立推理、账本、对账或升级入口。无需为升级删除历史数据。通用请求超时、重试、统计和插件更新应使用 DSH 原生能力。
 
-## 首次配置
-
-1. 进入连接与账号，完成浏览器授权或添加 API Key。
-2. 查看额度，刷新模型与权益并选择需要的模型。
-3. 在 DSH 原生模型页面确认 OpenDesign Go；根据需要编辑原生参数。
-4. 卸载前先停用插件并确认原生厂商移除；不再使用浏览器账号时清除授权。
+首次配置见 [README 快速开始](../README.md#快速开始)；迁移与卸载见 [安装与升级](install-upgrade.md)。
 
 旧配置字段完整历史参考见 [历史记录（v0.1.39 发布时保留的旧文档）](https://github.com/code-new-bie/dsh-opendesign-go/blob/b141b424f24a1b11d2e680bc944ef476e9a86f22/docs/configuration.md)。

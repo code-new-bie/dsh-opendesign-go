@@ -1,4 +1,4 @@
-# 开发与排障（v0.1.39）
+# 开发与排障
 
 ## 环境与命令
 
@@ -49,9 +49,7 @@ node scripts/sync-profile.mjs --profile desktop
 node scripts/link-profile.mjs --profile desktop
 ```
 
-这三个脚本都会拒绝在桌面端运行时执行：运行中替换目录会让宿主指向一个不存在的路径。
-
-`sync-profile.mjs` 按 SHA-256 校验拷贝结果，不是「cp 返回 0 就算成功」——profile 可以从它自己的依赖声明被重建，一次看似成功的拷贝随后被覆盖，与插件 bug 无法区分。这个坑在开发期重复出现过好几轮。
+三个脚本均拒绝在桌面端运行时执行，避免替换期间宿主指向不存在的路径。`sync-profile.mjs` 使用 SHA-256 校验复制结果；profile 仍可能根据其依赖声明重建并覆盖本地产物。
 
 ## 排障
 
@@ -75,6 +73,6 @@ node scripts/link-profile.mjs --profile desktop
 
 ## 测试关注点
 
-provider-profile.spec.ts、provider-settings.spec.ts、section-render.spec.ts、subscription-models.spec.ts 验证原生配置、模型口径、倍率；授权及额度测试验证身份隔离。旧适配器测试仅用于回归参考。真实桌面验收请参照 [迁移说明](native-provider-migration.md)。
+provider-profile.spec.ts、provider-settings.spec.ts、section-render.spec.ts、subscription-models.spec.ts 验证原生配置、模型口径、倍率；授权及额度测试验证身份隔离。旧适配器测试仅用于回归参考。真实桌面验收范围见 [维护计划](../PLAN.md)。
 
 历史开发排障与模块资料见 [历史记录（v0.1.39 发布时保留的旧文档）](https://github.com/code-new-bie/dsh-opendesign-go/blob/b141b424f24a1b11d2e680bc944ef476e9a86f22/docs/development.md)。
