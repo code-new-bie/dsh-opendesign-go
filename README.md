@@ -2,7 +2,7 @@
 
 在 [DSH](https://github.com/deepseek-ai/deepseek-harness) 中自动配置 OpenDesign 自定义模型厂商。插件负责订阅授权、权益、模型目录和额度，通用推理由 DSH 原生 llm-pi-ai 执行。
 
-当前版本：[v0.1.41](https://github.com/code-new-bie/dsh-opendesign-go/releases/tag/v0.1.41)，最低 DSH 0.2.2-rc.5。
+当前版本：[v0.1.42](https://github.com/code-new-bie/dsh-opendesign-go/releases/tag/v0.1.42)，最低 DSH 0.2.2-rc.5。
 
 本仓库是独立维护的 Fork，保留原包名 `dsh-opendesign-go` 与 Provider ID，通过本仓库的 Release 和自定义插件索引分发，不使用上游同名 npm 包。
 

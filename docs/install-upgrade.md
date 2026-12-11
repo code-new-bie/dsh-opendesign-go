@@ -1,6 +1,6 @@
 # 安装与升级
 
-当前正式版本 [v0.1.41](https://github.com/code-new-bie/dsh-opendesign-go/releases/tag/v0.1.41)，最低 DSH 0.2.2-rc.5。
+当前正式版本 [v0.1.42](https://github.com/code-new-bie/dsh-opendesign-go/releases/tag/v0.1.42)，最低 DSH 0.2.2-rc.5。
 
 本 Fork 保留包名 `dsh-opendesign-go`、provider ID 和 profile entry ID，以兼容原有设置与凭据引用。独立安装使用本仓库主分支，正式版本发布来自 [code-new-bie/dsh-opendesign-go/releases](https://github.com/code-new-bie/dsh-opendesign-go/releases)。
 
