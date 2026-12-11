@@ -93,7 +93,7 @@ jobs:
       group: npm-scoped-publish
       cancel-in-progress: false
     needs: package
-    if: github.repository == 'code-new-bie/dsh-opendesign-go' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.event.head_commit.message == 'build: bootstrap npm scoped release v0.1.42'))
+    if: github.repository == 'code-new-bie/dsh-opendesign-go' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.event.head_commit.message == 'Bootstrap npm scoped release v0.1.42'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
