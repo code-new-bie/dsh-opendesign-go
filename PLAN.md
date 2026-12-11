@@ -1,6 +1,6 @@
 # dsh-opendesign-go 维护计划
 
-当前版本：v0.1.42；最低 DSH 0.2.2-rc.5。旧架构计划见 [历史记录（v0.1.39 发布时保留的旧文档）](https://github.com/code-new-bie/dsh-opendesign-go/blob/b141b424f24a1b11d2e680bc944ef476e9a86f22/PLAN.md)。
+当前版本：v0.1.43；最低 DSH 0.2.2-rc.5。旧架构计划见 [历史记录（v0.1.39 发布时保留的旧文档）](https://github.com/code-new-bie/dsh-opendesign-go/blob/b141b424f24a1b11d2e680bc944ef476e9a86f22/PLAN.md)。
 
 ## 架构边界
 
@@ -20,8 +20,8 @@
 | 原有授权、额度、原生厂商展示 | 用户桌面截图确认 |
 | 真实推理及所有模型/协议/思考等级 | 尚需桌面验证 |
 | 官方 Coding Plan 常规倍率 | 2026-12-10 核对，未公布不推测 |
-| 正式发行 | [v0.1.42](https://github.com/code-new-bie/dsh-opendesign-go/releases/tag/v0.1.42)，通过 main CI 后发布 Release 与 market |
-| 自动化验证 | 55 个测试文件、598 项候选测试通过 |
+| 正式发行 | [v0.1.43](https://github.com/code-new-bie/dsh-opendesign-go/releases/tag/v0.1.43)，通过 main CI 后发布 Release 与 market |
+| 自动化验证 | v0.1.42：55 个测试文件、598 项测试通过；v0.1.43 待 CI 验收 |
 | 覆盖升级、实际网络同步耗时、手动启用额外模型及异常刷新时模型保留 | 待桌面验证 |
 
 不为测试主动发起付费探测。后续仅依据真实反馈修复 OpenDesign 专属缺口；旧适配器、账本等回归源码不进入正常运行链路，彻底移除须按依赖与测试证据单独审查。
