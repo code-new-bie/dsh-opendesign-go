@@ -29,15 +29,73 @@ const PROTOCOL: Record<ProtocolId, string> = {
   chat: 'openai-completions', responses: 'openai-responses', anthropic: 'anthropic-messages',
 }
 
-/** Same population for UI and native profile; never count image-generation rows. */
-export function eligibleNativeModels(config: OpenDesignConfig | undefined) {
+/** Only current, successfully discovered text models can enter a native provider. */
+export function nativeDirectoryModels(config: OpenDesignConfig | undefined) {
   const catalog=catalogForConfig(config)
   if(config===undefined||catalog?.source!=='gateway'||catalog.accountRef!==config.apiKeyEnv)return []
-  return catalogRowsOf(catalog).filter(row=>!row.imageGeneration&&permitsModel(config,row.id))
+  if(browserAccount(config)&&(!catalog.coverage?.binding||catalog.coverage.status==='invalid'))return []
+  return catalogRowsOf(catalog).filter(row=>!row.imageGeneration)
 }
+
+/** Manual opt-ins are scoped to the account directory and browser grant, not to model IDs globally. */
+function manualScope(config: OpenDesignConfig | undefined): string | undefined {
+  if(!config||!nativeDirectoryModels(config).length)return undefined
+  const catalog=catalogForConfig(config)!
+  return JSON.stringify([catalog.scope,browserAccount(config)?catalog.coverage?.binding:null])
+}
+
+function manualSelections(config: OpenDesignConfig | undefined): Record<string,string[]> {
+  try {
+    const value:unknown=JSON.parse(config?.manualEnabledModelsJson??'{}')
+    if(!value||typeof value!=='object'||Array.isArray(value))return {}
+    return Object.fromEntries(Object.entries(value).filter(([,ids])=>Array.isArray(ids)&&ids.every(id=>typeof id==='string')))
+  } catch {return {}}
+}
+
+export function manualModelIds(config: OpenDesignConfig | undefined): string[] {
+  const scope=manualScope(config)
+  return scope===undefined?[]:manualSelections(config)[scope]??[]
+}
+
+export function eligibleNativeModels(config: OpenDesignConfig | undefined) {
+  if(!config)return []
+  const manual=new Set(manualModelIds(config))
+  return nativeDirectoryModels(config).filter(row=>permitsModel(config,row.id)||manual.has(row.id))
+}
+
 export function selectedNativeModels(config: OpenDesignConfig | undefined) {
   const enabled=config?.enabledModels??parseEnabledModels(config?.enabledModelsJson)
-  return eligibleNativeModels(config).filter(row=>!enabled.length||enabled.includes(row.id))
+  const manual=new Set(manualModelIds(config))
+  return eligibleNativeModels(config).filter(row=>manual.has(row.id)||!enabled.length||enabled.includes(row.id))
+}
+
+/** A manual opt-in never modifies the official entitlement result or enables other models. */
+export function toggleNativeModel(config: OpenDesignConfig, id: string): {enabledModelsJson:string;manualEnabledModelsJson:string;on:boolean}|undefined {
+  const directory=nativeDirectoryModels(config)
+  if(!directory.some(row=>row.id===id))return undefined
+  const scope=manualScope(config)
+  if(scope===undefined)return undefined
+  const saved=manualSelections(config)
+  const manual=new Set(saved[scope]??[])
+  const stored=config.enabledModels??parseEnabledModels(config.enabledModelsJson)
+  const automatic=directory.filter(row=>permitsModel(config,row.id))
+  const selected=new Set(stored.length?stored:automatic.map(row=>row.id))
+  const on=!selectedNativeModels(config).some(row=>row.id===id)
+  if(on){
+    if(permitsModel(config,id))selected.add(id)
+    else manual.add(id)
+  }else{
+    selected.delete(id)
+    manual.delete(id)
+  }
+  // Empty enabledModelsJson means all covered models, not none. Preserve an explicit
+  // nonempty selection when the last automatic model is disabled but manual models remain.
+  const ids=directory.filter(row=>selected.has(row.id)||manual.has(row.id)).map(row=>row.id)
+  const next={...saved,[scope]:[...manual]}
+  if(!manual.size)delete next[scope]
+  const result={enabledModelsJson:JSON.stringify(ids),manualEnabledModelsJson:JSON.stringify(next),on}
+  if(!selectedNativeModels({...config,...result,enabledModels:ids}).length)return undefined
+  return result
 }
 
 /** A registry profile belongs to exactly the selected account and one wire protocol.

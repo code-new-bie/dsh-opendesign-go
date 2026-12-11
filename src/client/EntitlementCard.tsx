@@ -56,7 +56,7 @@ export function EntitlementCard({ form, config, editable }: {
     const excluded = ids.filter(id => coverageOf(coverage,id) === 'not-included').length
     const cachedCount = ids.filter(id => coverageOf(coverage,id) !== 'unknown' && coverage?.retryIds?.includes(id)).length
     const verified = ids.flatMap(id => { const time = coverageTime(coverage,id); return coverageOf(coverage,id) !== 'unknown' && time ? [time] : [] }).sort()
-    return <Card title="套餐权益" description="仅同步已核实覆盖的文本模型。刷新权益将重新核验全部模型。" actions={<Button disabled={!editable || busy} onClick={() => { setBusy(true); setNotice(''); void form.set('refreshNonce','coverage:'+Date.now()).then(ok=>setNotice(ok===false?'宿主拒绝刷新':'')).catch(()=>setNotice('刷新请求失败')).finally(()=>setBusy(false)) }}>刷新权益</Button>}>
+    return <Card title="套餐权益" description="默认同步套餐覆盖的文本模型；其他目录模型可手动启用。刷新权益重新核验全部模型。" actions={<Button disabled={!editable || busy} onClick={() => { setBusy(true); setNotice(''); void form.set('refreshNonce','coverage:'+Date.now()).then(ok=>setNotice(ok===false?'宿主拒绝刷新':'')).catch(()=>setNotice('刷新请求失败')).finally(()=>setBusy(false)) }}>刷新权益</Button>}>
       <Hint>套餐覆盖 {included} · 非覆盖 {excluded} · 待核实 {ids.length-included-excluded}</Hint>
       <Hint>每 30 分钟自动刷新 · 缓存最长 24 小时</Hint>
       {coverage && <Hint>最近查询：{new Date(coverage.checkedAt).toLocaleString()} · {coverage.status === 'invalid' ? '已失效' : coverage.status === 'partial' ? '部分未核实' : '查询完成'}{cachedCount > 0 ? ' · 复用 '+cachedCount+' 个有效缓存' : ''}</Hint>}
@@ -64,7 +64,7 @@ export function EntitlementCard({ form, config, editable }: {
       {cachedCount > 0 && verified[0] && <Hint>最早有效缓存：{new Date(verified[0]).toLocaleString()}</Hint>}
       {(catalog?.error || coverage?.error) && <Hint>{catalog?.error ?? coverage?.error}</Hint>}
       {coverage?.failures && Object.keys(coverage.failures).length>0 && <details><summary>查看核验详情（{Object.keys(coverage.failures).length}）</summary>{Object.entries(coverage.failures).map(([id,reason])=><Hint key={id}>{id} · {reason==='not-started'?'等待下一批':reason==='timeout'?'查询超时':reason==='network'?'网络异常':reason==='incompatible-response'?'接口响应不兼容':reason==='invalid-json'?'响应无法解析':reason.startsWith('schema-')?`接口字段不兼容 (${reason})`:reason}</Hint>)}</details>}
-      {!coverageFresh(coverage) && <Hint>尚无有效权益，未核实模型暂不注入。</Hint>}
+      {!coverageFresh(coverage) && <Hint>尚无有效套餐权益；目录模型可按实际授权状态手动启用。</Hint>}
       <Hint>套餐覆盖不等于免扣费；Coding Plan 额度用尽后，可能继续消耗剩余旗舰模型额度，实际扣费以账号为准。</Hint>
     </Card>
   }
@@ -77,7 +77,7 @@ export function EntitlementCard({ form, config, editable }: {
         setEditing(!editing)
         setNotice('')
       }}>{editing ? '取消' : '填写确认名单'}</Button>}>
-      <Hint>{strict ? '严格模式：仅允许确认名单与当前账号成功获取的网关目录交集；不自动切换其他账号。' : '网关目录模式：目录可见不代表套餐内或免费可用。'}</Hint>
+      <Hint>{strict ? '默认选择确认名单与当前网关目录的交集；其他目录模型可手动启用。不自动切换其他账号。' : '网关目录模式：目录可见不代表套餐内或免费可用。'}</Hint>
       <Hint>官方名单版本：{PLAN_CATALOG_DATE} · <a href={PLAN_CATALOG_URL} target="_blank" rel="noreferrer">查看套餐</a>。请按真实订阅选择；不会自动升级或充值。</Hint>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
         {(['go', 'plus', 'pro', 'max'] as const).map(tier => (
@@ -103,7 +103,7 @@ export function EntitlementCard({ form, config, editable }: {
           void form.mutate(ops).then(accepted => setNotice(accepted === false ? '宿主拒绝工作空间修改' : '已保存工作空间 ID')).catch((error: unknown) => setNotice(String(error))).finally(() => setBusy(false))
         }}>保存工作空间</Button>
       </>}
-      {strict && confirmed === undefined && <Hint>当前账号或工作空间尚未确认，已阻止所有推理调用。请重新确认。</Hint>}
+      {strict && confirmed === undefined && <Hint>当前账号或工作空间尚未确认套餐名单。请重新确认，或手动选择目录模型。</Hint>}
       {strict && confirmed !== undefined && <Hint>已确认 {confirmed.ids.length} 个 · 当前允许 {matched.length} 个 · 确认时间 {confirmed.confirmedAt}</Hint>}
       {missing.length > 0 && <Hint>确认名单中未出现在当前网关目录：{missing.join('、')}</Hint>}
       {editing && (
