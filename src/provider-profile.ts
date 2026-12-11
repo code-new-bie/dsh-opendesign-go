@@ -91,10 +91,12 @@ export function toggleNativeModel(config: OpenDesignConfig, id: string): {enable
   // Empty enabledModelsJson means all covered models, not none. Preserve an explicit
   // nonempty selection when the last automatic model is disabled but manual models remain.
   const ids=directory.filter(row=>selected.has(row.id)||manual.has(row.id)).map(row=>row.id)
+  // A non-covered opt-in does not turn the automatic covered-model default into a fixed list.
+  const keepDefault=!stored.length&&!permitsModel(config,id)
   const next={...saved,[scope]:[...manual]}
   if(!manual.size)delete next[scope]
-  const result={enabledModelsJson:JSON.stringify(ids),manualEnabledModelsJson:JSON.stringify(next),on}
-  if(!selectedNativeModels({...config,...result,enabledModels:ids}).length)return undefined
+  const result={enabledModelsJson:keepDefault?'':JSON.stringify(ids),manualEnabledModelsJson:JSON.stringify(next),on}
+  if(!selectedNativeModels({...config,...result,enabledModels:keepDefault?[]:ids}).length)return undefined
   return result
 }
 

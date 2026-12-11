@@ -133,7 +133,7 @@ export function ModelsCard({ form, config, editable }: {
             <div key={model.id} className={cx(styles.model, !on && styles.modelOff)}>
               <div className={styles.modelTop}>
                 <div className={styles.modelMain}>
-                  <Switch checked={on} disabled={!editable || !selectable || pending} onChange={() => { toggle(model.id) }} label={`在模型列表中${on ? '停用' : '启用'} ${model.name}`} />
+                  <Switch checked={on} disabled={!editable || !selectable || pending} onChange={() => { toggle(model.id) }} label={`在模型列表中${on ? '停用' : '启用'} ${model.name}${!permitted&&!on?'（可能额外扣费）':''}`} />
                   <div className={styles.modelText}>
                     <span className={styles.modelName}>{model.name}{model.metadata?.isDefault && ' · 网关默认'}</span>
                     <span className={styles.modelId}>{model.id}</span>

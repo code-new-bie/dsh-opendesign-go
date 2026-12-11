@@ -11,7 +11,8 @@
 | accounts | 账号列表，首项为当前账号；支持账号切换 |
 | baseURL | 首次配置网关；默认 https://amr-link.open-design.ai/v1 |
 | protocol | 首次注入协议 chat / responses / anthropic，默认 chat |
-| enabledModelsJson | 模型页已选模型 ID 数组；空值表示选择所有符合条件的模型 |
+| enabledModelsJson | 默认模型选择 ID 数组；空值表示选择全部默认可用模型 |
+| manualEnabledModelsJson | 手动启用的额外目录模型，按账号目录范围及浏览器授权保存；默认空，不改变套餐权益 |
 | composerUsage | 输入框下方额度胶囊显示开关 |
 | useVelaCredential | 手动账号使用本机 OpenDesign 登录态读取额度 |
 | sessionRef | 手动账号控制台会话凭据引用名 |

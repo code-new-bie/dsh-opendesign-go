@@ -108,3 +108,16 @@ it('labels only published normal Coding Plan multipliers and links to the offici
   expect(html).not.toContain('参考倍率')
   expect(html).not.toContain('0.25×')
 })
+
+it('shows non-covered and unknown browser models with off, usable switches',()=>{
+  const account={...ACCOUNT,apiKeyEnv:'OPENDESIGN_BROWSER_LOGIN',workspaceId:'workspace-a'}
+  const ids=['deepseek-v4.1-flash','glm-5.4','kimi-k2.7-code','gpt-image-2']
+  const html=render({...account,catalogJson:JSON.stringify({source:'gateway',ids,imageIds:['gpt-image-2'],scope:catalogScope(account),accountRef:account.apiKeyEnv,coverage:{binding:'grant-a',checkedAt:new Date().toISOString(),models:{'deepseek-v4.1-flash':'included','glm-5.4':'not-included','kimi-k2.7-code':'unknown'}}})})
+  expect(html).toContain('非套餐覆盖')
+  expect(html).toContain('权益待核实')
+  expect(html).toContain('调用可能消耗钱包余额')
+  const switches=html.match(/<button[^>]*role="switch"[^>]*>/g)??[]
+  expect(switches).toHaveLength(4)
+  expect(switches.filter(s=>s.includes('aria-checked="false"')&&!s.includes('disabled'))).toHaveLength(2)
+  expect(switches.filter(s=>s.includes('disabled'))).toHaveLength(1)
+})

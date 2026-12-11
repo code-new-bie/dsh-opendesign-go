@@ -1,5 +1,10 @@
 # 更新记录
 
+## 0.1.41
+
+- 默认选择套餐覆盖模型；允许手动启用当前目录中的非覆盖和待核实文本模型，保留原权益标记及额外扣费提示。
+- 手动选择绑定当前账号及浏览器授权，与原生厂商注入、概览数量使用相同规则；不自动启用其他模型或改变服务端权限。
+
 ## 0.1.40
 
 - Prefer the short GitHub installation spec; retain native market and immutable releases as alternatives. Direct repeat-install behavior remains governed by DSH.

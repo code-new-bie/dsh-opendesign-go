@@ -46,6 +46,7 @@ describe('explicit directory model selection',()=>{
     const c=browser()
     expect(selectedNativeModels(c).map(m=>m.id)).toEqual(['deepseek-v4.1-flash'])
     const next=apply(c,'glm-5.4')
+    expect(next.enabledModelsJson).toBe('')
     expect(nativeProfileOf(next,'runtime','grant-a')?.models.map(m=>m.id)).toEqual(['deepseek-v4.1-flash','glm-5.4'])
     expect(JSON.parse(next.catalogJson).coverage.models['glm-5.4']).toBe('not-included')
     expect(selectedNativeModels(apply(next,'glm-5.4')).map(m=>m.id)).toEqual(['deepseek-v4.1-flash'])
@@ -68,4 +69,16 @@ describe('explicit directory model selection',()=>{
     const next=apply(apply(browser(),'glm-5.4'),'deepseek-v4.1-flash')
     expect(selectedNativeModels(next).map(m=>m.id)).toEqual(['glm-5.4'])
   })
+})
+
+it('never treats old enabled IDs or a changed account as explicit paid-model opt-ins',()=>{
+  const c=configured({apiKeyEnv:'OPENDESIGN_BROWSER_LOGIN',workspaceId:'workspace-a',enabledModelsJson:'["deepseek-v4.1-flash","glm-5.4"]',enabledModels:['deepseek-v4.1-flash','glm-5.4']})
+  const snapshot={...JSON.parse(c.catalogJson),coverage:{binding:'grant-a',checkedAt:new Date().toISOString(),models:{'deepseek-v4.1-flash':'included','glm-5.4':'not-included'}}}
+  const current={...c,catalogJson:JSON.stringify(snapshot)}
+  expect(selectedNativeModels(current).map(m=>m.id)).toEqual(['deepseek-v4.1-flash'])
+  const next=toggleNativeModel(current,'glm-5.4')!
+  const other={...current,...next,workspaceId:'workspace-b'}
+  expect(nativeProfileOf(other,'runtime','grant-a')).toBeUndefined()
+  const removed={...current,...next,catalogJson:JSON.stringify({...snapshot,ids:['deepseek-v4.1-flash']})}
+  expect(selectedNativeModels(removed).map(m=>m.id)).toEqual(['deepseek-v4.1-flash'])
 })
