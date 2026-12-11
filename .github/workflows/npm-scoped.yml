@@ -12,97 +12,19 @@ on:
         required: true
         default: '0.1.42'
         type: string
-      publish:
-        description: Publish the verified archive using npm Trusted Publishing
-        required: true
-        default: false
-        type: boolean
-permissions:
-  contents: read
-jobs:
-  package:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Build scoped package from an immutable release
-        shell: bash
-        env:
-          VERSION: ${{ inputs.version || '0.1.42' }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          gh release view "v$VERSION" --json isDraft,isPrerelease --jq '(.isDraft or .isPrerelease)|not' | grep -Fx true
-          git merge-base --is-ancestor "v$VERSION" origin/main
-          git worktree add --detach "$RUNNER_TEMP/scoped" "v$VERSION"
-          node scripts/stage-npm.mjs "$RUNNER_TEMP/scoped"
-          cd "$RUNNER_TEMP/scoped"
-          npm ci
-          npm run typecheck
-          npm run compile
-          npm run check:dist
-          npm run verify:load
-          npm run test:hosts
-          mkdir -p "$GITHUB_WORKSPACE/scoped-dist"
-          npm pack --ignore-scripts --pack-destination "$GITHUB_WORKSPACE/scoped-dist"
-          cd "$GITHUB_WORKSPACE/scoped-dist"
-          sha256sum *.tgz > SHA256SUMS
-      - name: Test actual DSH CLI web profile installation
-        shell: bash
-        env:
-          VERSION: ${{ inputs.version || '0.1.42' }}
-          DSH_HOME: ${{ runner.temp }}/dsh-scoped-test
-        run: |
-          set -euo pipefail
-          npm install --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund @deepseek-ai/dsh@0.2.2-rc.5 pnpm@11
-          export PATH="$RUNNER_TEMP/cli/node_modules/.bin:$PATH"
-          archive="$GITHUB_WORKSPACE/scoped-dist/code-new-bie-dsh-opendesign-go-$VERSION.tgz"
-          dsh plugin --profile web add "$archive"
-          node --input-type=module - "$DSH_HOME/profiles/web" "$VERSION" <<'JS'
-          import assert from 'node:assert/strict'
-          import { readFileSync } from 'node:fs'
-          import { join } from 'node:path'
-          const [dir,version]=process.argv.slice(2)
-          const name='@code-new-bie/dsh-opendesign-go'
-          const manifest=JSON.parse(readFileSync(join(dir,'package.json'),'utf8'))
-          assert(Object.hasOwn(manifest.dependencies,name))
-          assert(manifest.dsh.profile.bundles.includes(name))
-          const root=join(dir,'node_modules',name)
-          const pkg=JSON.parse(readFileSync(join(root,'package.json'),'utf8'))
-          assert.equal(pkg.name,name)
-          assert.equal(pkg.version,version)
-          assert(readFileSync(join(root,'cordis.patch.yml'),'utf8').includes('name: "'+name+'"'))
-          assert(readFileSync(join(root,'lib/client.js'),'utf8').startsWith('window.__ModuleLoader__.load({ id: '+JSON.stringify(name)))
-          console.log('DSH CLI installed and selected the scoped bundle')
-          JS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: npm-scoped-package
-          path: scoped-dist/
-          if-no-files-found: error
-          retention-days: 30
-  publish:
+      bootstrap:
     concurrency:
       group: npm-scoped-publish
       cancel-in-progress: false
     needs: package
-    if: github.repository == 'code-new-bie/dsh-opendesign-go' && github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && github.event.head_commit.message == 'Bootstrap npm scoped release v0.1.42'))
     runs-on: ubuntu-latest
+    if: github.repository == 'code-new-bie/dsh-opendesign-go' && github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.head_commit.message == 'Retry npm bootstrap with isolated token authentication'
     permissions:
       contents: read
-      id-token: write
     steps:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-          registry-url: https://registry.npmjs.org/
       - uses: actions/download-artifact@v4
         with:
           name: npm-scoped-package
@@ -118,31 +40,79 @@ jobs:
           sha256sum -c SHA256SUMS
           archive="code-new-bie-dsh-opendesign-go-$VERSION.tgz"
           tar -xOf "$archive" package/package.json | node -e 'let s="";process.stdin.on("data",x=>s+=x).on("end",()=>{const p=JSON.parse(s);if(p.name!=="@code-new-bie/dsh-opendesign-go"||p.version!==process.env.VERSION)process.exit(1)})'
-      - name: First publication using temporary token
-        if: github.event_name == 'push'
+      - name: Verify npm identity and publish first version
         shell: bash
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npm-bootstrap.npmrc
         run: |
           set -euo pipefail
           cd scoped-dist
-          # Only create the package; never use the bootstrap token for later versions.
           if npm view '@code-new-bie/dsh-opendesign-go' version --registry=https://registry.npmjs.org/ > "$RUNNER_TEMP/npm-version" 2> "$RUNNER_TEMP/npm-view-error"; then
             echo "Package already exists; skipping bootstrap publication."
             exit 0
           fi
           grep -q 'E404' "$RUNNER_TEMP/npm-view-error" || { echo "Unable to confirm package absence"; exit 1; }
           [[ -n "${NODE_AUTH_TOKEN:-}" ]] || { echo "NPM_TOKEN is not configured"; exit 1; }
-          npm publish code-new-bie-dsh-opendesign-go-0.1.42.tgz --access public --provenance --ignore-scripts --registry=https://registry.npmjs.org/
+          umask 077
+          printf '%s\n' 'registry=https://registry.npmjs.org/' '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
+          trap 'rm -f "$NPM_CONFIG_USERCONFIG"' EXIT
+          account="$(npm whoami --registry=https://registry.npmjs.org/)"
+          [[ "$account" == 'code-new-bie' ]] || { echo "NPM_TOKEN does not authenticate the expected account"; exit 1; }
+          echo "npm authentication confirmed for code-new-bie"
+          npm publish code-new-bie-dsh-opendesign-go-0.1.42.tgz --access public --provenance=false --ignore-scripts --registry=https://registry.npmjs.org/
+      - name: Verify public registry version
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version || '0.1.42' }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            if [[ "$(npm view "@code-new-bie/dsh-opendesign-go@$VERSION" version --registry=https://registry.npmjs.org/ 2>/dev/null)" == "$VERSION" ]]; then
+              echo "Published @code-new-bie/dsh-opendesign-go@$VERSION"
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
+
+  publish:
+    concurrency:
+      group: npm-scoped-publish
+      cancel-in-progress: false
+    needs: package
+    runs-on: ubuntu-latest
+    if: github.repository == 'code-new-bie/dsh-opendesign-go' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: npm-scoped-package
+          path: scoped-dist
+      - name: Verify public package archive
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version || '0.1.42' }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          cd scoped-dist
+          sha256sum -c SHA256SUMS
+          archive="code-new-bie-dsh-opendesign-go-$VERSION.tgz"
+          tar -xOf "$archive" package/package.json | node -e 'let s="";process.stdin.on("data",x=>s+=x).on("end",()=>{const p=JSON.parse(s);if(p.name!=="@code-new-bie/dsh-opendesign-go"||p.version!==process.env.VERSION)process.exit(1)})'
       - name: Publish with Trusted Publishing
-        if: github.event_name == 'workflow_dispatch'
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           cd scoped-dist
-          npm publish "code-new-bie-dsh-opendesign-go-$VERSION.tgz" --access public --provenance --ignore-scripts --registry=https://registry.npmjs.org/
+          npm publish "code-new-bie-dsh-opendesign-go-$VERSION.tgz" --access public --ignore-scripts --registry=https://registry.npmjs.org/
       - name: Verify public registry version
         shell: bash
         env:

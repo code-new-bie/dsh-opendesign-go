@@ -60,7 +60,7 @@ main 的 Subscription discovery candidate 双平台 CI 成功后，Publish verif
 
 npm 包与 GitHub 包同源，保留 Provider ID、配置 ID 和凭据引用；不要在同一 Profile 同时安装两个包。迁移前备份配置和凭据，先移除旧包再安装新包，核对原生厂商及账号；宿主可能清理旧配置。
 
-维护者在 Actions 的 npm scoped distribution 工作流选择正式版本构建并测试，下载验证后的 npm-scoped-package。首次发布通过仓库临时 `NPM_TOKEN`（仅首次发布 v0.1.42 的指定提交使用）或本机 `npm publish <scoped-tgz> --access public` 完成。首次发布成功后撤销临时 Token，并删除仓库对应 Secret。在 npm 包设置添加 GitHub Actions Trusted Publisher：owner `code-new-bie`、repository `dsh-opendesign-go`、workflow `npm-scoped.yml`。后续可手动运行 main 的工作流并选择 publish。无需向仓库提供长期 npm token。
+维护者在 Actions 的 npm scoped distribution 工作流选择正式版本构建并测试，下载验证后的 npm-scoped-package。首次发布通过独立的 Token 认证任务（仅首次发布 v0.1.42 的指定提交使用仓库临时 `NPM_TOKEN`，发布前核对 npm 登录身份，不申请 OIDC 权限）或本机 `npm publish <scoped-tgz> --access public` 完成。首次发布成功后撤销临时 Token，并删除仓库对应 Secret。在 npm 包设置添加 GitHub Actions Trusted Publisher：owner `code-new-bie`、repository `dsh-opendesign-go`、workflow `npm-scoped.yml`。后续可手动运行 main 的工作流并选择 publish。无需向仓库提供长期 npm token。
 
 npm 注册表可查询到对应正式版本后才使用上述包名安装。
 
