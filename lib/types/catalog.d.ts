@@ -73,6 +73,8 @@ export interface CatalogSnapshot {
     readonly accountRef?: string;
     readonly metadata?: Readonly<Record<string, GatewayModelMetadata>>;
     readonly coverage?: CoverageSnapshot;
+    /** Previously covered directory models retained while coverage is unknown. */
+    readonly retainedIds?: readonly string[];
     /** Model ids in display order. Empty is a real answer, not a missing one. */
     readonly ids: readonly string[];
     /**
