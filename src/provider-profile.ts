@@ -70,7 +70,8 @@ export function retainedDefaultIds(previous:CatalogSnapshot|undefined, coverage:
 function defaultNativeModels(config:OpenDesignConfig) {
   const catalog=catalogForConfig(config)
   return nativeDirectoryModels(config).filter(row=>permitsModel(config,row.id)||
-    (browserAccount(config)&&catalog?.retainedIds?.includes(row.id)&&coverageOf(catalog.coverage,row.id)==='unknown'))
+    (browserAccount(config)&&coverageOf(catalog?.coverage,row.id)==='unknown'&&
+      (catalog?.retainedIds?.includes(row.id)||catalog?.coverage?.models[row.id]==='included')))
 }
 
 export function eligibleNativeModels(config: OpenDesignConfig | undefined) {

@@ -112,7 +112,7 @@ export function ModelsCard({ form, config, editable }: {
       <div className={styles.editorFoot}>
         {([{id:'all',label:'全部'}, {id:'coding',label:'套餐内'}, {id:'other',label:livePolicy?'非覆盖 / 待核实':'其他文本'}, {id:'image',label:'图像'}] as const).map(item => <Button key={item.id} variant={filter === item.id ? 'primary' : 'ghost'} onClick={() => setFilter(item.id)}>{item.label}</Button>)}
       </div>
-      {strictMode && <div className={styles.filterSummary}><span className={styles.cap}>已覆盖或手动启用 {allowedRows.length} 个</span><Button onClick={() => setShowBlocked(!showBlocked)}>{showBlocked ? '仅显示覆盖或已手动启用模型' : '显示完整目录'}</Button></div>}
+      {strictMode && <div className={styles.filterSummary}><span className={styles.cap}>可选择或已保留 {allowedRows.length} 个</span><Button onClick={() => setShowBlocked(!showBlocked)}>{showBlocked ? '仅显示覆盖或已手动启用模型' : '显示完整目录'}</Button></div>}
       <span className={styles.cap}>已选 {enabledCount} 个 · 当前显示 {shownRows.length} 个</span>
       {shownRows.length === 0 && rows.length > 0 && <p className={styles.hint}>当前筛选没有匹配模型。</p>}
       <div className={styles.list}>

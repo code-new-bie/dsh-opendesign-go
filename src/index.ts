@@ -607,10 +607,12 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       registered = profile !== undefined && ctx.llm.listProviders().some(p=>p.id===PROVIDER_ID)
       registeredModelCount = registered ? (await ctx.llm.listModels(PROVIDER_ID)).length : 0
       if (valid()) publishDiagnostics(activeCredential!==undefined,current().apiKeyEnv,desiredError??(profile!==undefined&&!registered?'等待 DSH 原生厂商热更新':undefined))
-    })().catch((error:unknown)=>{
+    })().catch(async(error:unknown)=>{
       if (!valid()) return
       registered=ctx.llm.listProviders().some(p=>p.id===PROVIDER_ID)
       if(!registered)registeredModelCount=0
+      else try {registeredModelCount=(await ctx.llm.listModels(PROVIDER_ID)).length} catch {/* Keep last observed count. */}
+      if(!valid())return
       // Settings conflicts are retried by the existing watcher; never overwrite
       // a concurrent native settings edit with an unconditional write.
       publishDiagnostics(activeCredential!==undefined,current().apiKeyEnv,error instanceof Error?error.message:'原生厂商配置同步失败')
@@ -642,7 +644,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
         publishDiagnostics(active!==undefined,c.apiKeyEnv,'宿主尚未提供可写的原生模型配置')
       }
       const catalog=catalogForConfig(c)
-      const warning=profile===undefined&&!pendingCatalog?(catalog?.error??catalog?.coverage?.error??(active?'当前目录没有已选文本模型，请同步模型或手动启用':'当前账号凭据不可用')):catalog?.error??catalog?.coverage?.error
+      const warning=profile===undefined&&!pendingCatalog?(catalog?.error??catalog?.coverage?.error??(active?'当前目录没有已选文本模型，请同步模型或手动启用':'当前账号凭据不可用')):catalog?.error
       requestProfile(profile,warning)
     } catch(error:unknown){
       const message=error instanceof Error?error.message:'原生厂商配置生成失败'

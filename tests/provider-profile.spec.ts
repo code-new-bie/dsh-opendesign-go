@@ -98,3 +98,11 @@ it('retains previously covered directory models during inconclusive refresh, not
   expect(retainedDefaultIds(prior,{...unknown,models:{...unknown.models,'deepseek-v4.1-flash':'not-included'}},raw.ids)).toEqual([])
   expect(retainedDefaultIds(prior,unknown,['glm-5.4'])).toEqual([])
 })
+
+it('does not unregister previous defaults when a billing cache expires between refreshes',()=>{
+  const c=configured({apiKeyEnv:'OPENDESIGN_BROWSER_LOGIN',workspaceId:'workspace-a'})
+  const raw=JSON.parse(c.catalogJson)
+  const coverage={binding:'grant-a',checkedAt:new Date(Date.now()-25*60*60*1000).toISOString(),models:{'deepseek-v4.1-flash':'included','glm-5.4':'not-included'}}
+  const next={...c,catalogJson:JSON.stringify({...raw,coverage})}
+  expect(nativeProfileOf(next,'runtime','grant-a')?.models.map(row=>row.id)).toEqual(['deepseek-v4.1-flash'])
+})
