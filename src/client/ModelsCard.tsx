@@ -137,7 +137,7 @@ export function ModelsCard({ form, config, editable }: {
                   <div className={styles.modelText}>
                     <span className={styles.modelName}>{model.name}{model.metadata?.isDefault && ' · 网关默认'}</span>
                     <span className={styles.modelId}>{model.id}</span>
-                    <span className={styles.modelId}>{model.imageGeneration ? '生图目录 · 不注入会话厂商' : strict ? (livePolicy ? actualCoverage === 'included' ? cachedCoverage ? '套餐覆盖 · 缓存' : '套餐覆盖' : actualCoverage === 'not-included' ? '非套餐覆盖' : '权益待核实' : permitted ? '套餐已确认' : '未通过确认') : '目录可见 · 权益未验证'}{manual ? ' · 手动启用' : ''}{billing.kind === 'coding' ? ` · Coding Plan 官方倍率 ${billing.multiplier}×` : billing.kind === 'unconfirmed' && !model.imageGeneration ? ' · Coding Plan 倍率未公布' : ''}</span>
+                    <span className={styles.modelId}>{model.imageGeneration ? '生图目录 · 不注入会话厂商' : strict ? (livePolicy ? actualCoverage === 'included' ? cachedCoverage ? '套餐覆盖 · 缓存' : '套餐覆盖' : actualCoverage === 'not-included' ? '非套餐覆盖' : '权益待核实' : permitted ? '套餐已确认' : '未通过确认') : '目录可见 · 权益未验证'}{manual ? ' · 手动启用' : on&&actualCoverage==='unknown'&&livePolicy ? ' · 保留上次选择' : ''}{billing.kind === 'coding' ? ` · Coding Plan 官方倍率 ${billing.multiplier}×` : billing.kind === 'unconfirmed' && !model.imageGeneration ? ' · Coding Plan 倍率未公布' : ''}</span>
                   </div>
                 </div>
                 {model.imageGeneration !== true && (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { nativeProfileOf, selectedNativeModels, toggleNativeModel } from '../src/provider-profile.ts'
-import { catalogScope } from '../src/catalog.ts'
+import { nativeProfileOf, selectedNativeModels, toggleNativeModel, retainedDefaultIds } from '../src/provider-profile.ts'
+import { catalogScope, catalogForConfig } from '../src/catalog.ts'
 import { Config, readConfig } from '../src/config.ts'
 import type { OpenDesignConfig } from '../src/config-contract.ts'
 
@@ -81,4 +81,20 @@ it('never treats old enabled IDs or a changed account as explicit paid-model opt
   expect(nativeProfileOf(other,'runtime','grant-a')).toBeUndefined()
   const removed={...current,...next,catalogJson:JSON.stringify({...snapshot,ids:['deepseek-v4.1-flash']})}
   expect(selectedNativeModels(removed).map(m=>m.id)).toEqual(['deepseek-v4.1-flash'])
+})
+
+it('retains previously covered directory models during inconclusive refresh, not explicit exclusion or identity change',()=>{
+  const c=configured({apiKeyEnv:'OPENDESIGN_BROWSER_LOGIN',workspaceId:'workspace-a'})
+  const raw=JSON.parse(c.catalogJson)
+  const coverage={binding:'grant-a',checkedAt:new Date().toISOString(),models:{'deepseek-v4.1-flash':'included' as const,'glm-5.4':'not-included' as const}}
+  const prior=catalogForConfig({...c,catalogJson:JSON.stringify({...raw,coverage})})
+  const unknown={...coverage,status:'partial' as const,models:{'deepseek-v4.1-flash':'unknown' as const,'glm-5.4':'unknown' as const}}
+  const retainedIds=retainedDefaultIds(prior,unknown,raw.ids)
+  expect(retainedIds).toEqual(['deepseek-v4.1-flash'])
+  const next={...c,catalogJson:JSON.stringify({...raw,coverage:unknown,retainedIds})}
+  expect(nativeProfileOf(next,'runtime','grant-a')?.models.map(row=>row.id)).toEqual(retainedIds)
+  expect(retainedDefaultIds(prior,{...unknown,binding:'grant-b'},raw.ids)).toEqual([])
+  expect(retainedDefaultIds(prior,{...unknown,status:'invalid'},raw.ids)).toEqual([])
+  expect(retainedDefaultIds(prior,{...unknown,models:{...unknown.models,'deepseek-v4.1-flash':'not-included'}},raw.ids)).toEqual([])
+  expect(retainedDefaultIds(prior,unknown,['glm-5.4'])).toEqual([])
 })

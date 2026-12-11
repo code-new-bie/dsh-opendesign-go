@@ -99,7 +99,7 @@ describe('incremental durable entitlement cache',()=>{
     expect(coverageTime(next,'b')).toBe(recent)
   })
   it('allows only transient errors to preserve cache, invalidates auth and identity failures',async()=>{
-    for(const status of [401,403]){
+    for(const status of [401]){
       const f=vi.fn(async(url:string)=>url.endsWith('/workspaces/current')?scopeReply():new Response(null,{status}))
       const next=await readModelCoverage(grant,['a','b','c'],new AbortController().signal,f as unknown as typeof fetch,{previous})
       expect(next.status).toBe('invalid')
@@ -183,4 +183,12 @@ describe('bounded concurrent sync',()=>{
     expect(result.status).toBe('partial')
     expect(ids.every(id=>result.models[id]==='unknown')).toBe(true)
   })
+})
+
+it('a model-level 403 does not invalidate other rows',async()=>{
+  const f=async(url:string)=>url.endsWith('/workspaces/current')?scopeReply():url.endsWith('denied')?new Response(null,{status:403}):reply(preflight('allowed'))
+  const result=await readModelCoverage(grant,['allowed','denied'],new AbortController().signal,f as typeof fetch)
+  expect(result.status).toBe('partial')
+  expect(result.models).toEqual({allowed:'included',denied:'unknown'})
+  expect(result.failures?.denied).toBe('http-403')
 })

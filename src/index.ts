@@ -10,7 +10,7 @@ import { readModelCoverage } from './billing-preflight.ts'
 import { COVERAGE_REFRESH_MS, coverageOf, coverageTime, retryDelay, schemaOnlyFailures, reuseCoverage } from './model-coverage.ts'
 import type { CoverageSnapshot } from './model-coverage.ts'
 import { assertUsableApiKey } from './credential-key.ts'
-import { nativeProfileOf } from './provider-profile.ts'
+import { nativeProfileOf, retainedDefaultIds, selectedNativeModels } from './provider-profile.ts'
 import type { NativeProviderProfile } from './provider-profile.ts'
 import { syncNativeSettings } from './provider-settings.ts'
 import type { NativeSettings } from './provider-settings.ts'
@@ -408,7 +408,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     const result = await readGatewayModels(baseURL, key, undefined, undefined, ref === BROWSER_LOGIN_REF ? workspaceFor(config, ref) : undefined, signal)
     if (check !== routeCheck || scope !== catalogScope(current()) || !current().enabled) return
     const entries = result.ok ? result.entries.filter(entry => isSupportedOutput(entry.outputModalities)) : undefined
-    const transientDirectory = !result.ok && (result.reason === 'network' ||
+    const transientDirectory = !result.ok && (result.reason === 'network' || result.reason === 'invalid' ||
       (result.reason === 'http' && result.status !== undefined && transientHttp(result.status)))
     // After a temporary directory failure, keep only the same previously
     // verified gateway directory, with its original per-model expiration.
@@ -421,7 +421,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
         announceModelChanges()
         return
       }
-      const payload = {...cached,error:'网关目录查询超时或暂时不可用，保留同身份缓存；权益按原核验时间失效'}
+      const payload = {...cached,retainedIds:[...new Set([...(cached.retainedIds??[]),...cached.ids.filter(id=>cached.coverage?.models[id]==='included')])],error:'网关目录暂不可用，保留同身份模型；权益按原核验时间失效'}
       const json = JSON.stringify(payload)
       liveCatalog = {scope,json}
       scheduleBrowserRefresh('partial')
@@ -435,7 +435,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     // are served by different endpoints, so the snapshot records which is which.
     // An id the gateway did not describe is classified from the known-id table;
     // a declared modality always wins.
-    const previous = !result.ok && result.reason !== 'auth' && lastCatalog?.ref === ref && lastCatalog.scope === scope && lastCatalog.key === key
+    const previous = transientDirectory && lastCatalog?.ref === ref && lastCatalog.scope === scope && lastCatalog.key === key
       ? lastCatalog : undefined
     const split = entries === undefined
       ? { ids: previous?.ids ?? [], imageIds: previous?.imageIds ?? [], metadata: previous?.metadata ?? {} }
@@ -454,7 +454,8 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
         if (cached?.coverage !== undefined) {
           const trimmed = reuseCoverage(cached.coverage,split.ids,grant.binding)
           liveCatalog = {scope,json:JSON.stringify({asOf,scope,accountRef:ref,source:'gateway',...split,
-            coverage:{...cached.coverage,...trimmed,models:trimmed.models,verifiedAt:trimmed.verifiedAt}})}
+            coverage:{...cached.coverage,...trimmed,models:trimmed.models,verifiedAt:trimmed.verifiedAt},
+            retainedIds:retainedDefaultIds(cached,{...cached.coverage,...trimmed},split.ids)})}
           announceModelChanges()
         }
         coverage = await readModelCoverage(grant,split.ids,signal,undefined,{previous:cached?.coverage,force:forceCoverage})
@@ -479,11 +480,11 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       ? {
         asOf: previous?.asOf ?? asOf,
         scope, accountRef: ref,
-        source: 'fallback',
+        source: previous !== undefined && grant===undefined ? 'gateway' : 'fallback',
         ...split,
         error: result.ok ? '目录读取失败' : (result.reason === 'auth' ? `模型目录鉴权失败（HTTP ${result.status}）` : result.reason === 'http' ? `模型目录请求失败（HTTP ${result.status}）` : result.reason === 'invalid' ? '模型目录响应格式不兼容' : '模型目录网络连接失败或超时') + (previous === undefined ? '，暂无已确认模型' : '，显示本次运行中同一凭据的上次目录'),
       }
-      : { asOf, scope, accountRef: ref, source: 'gateway', ...split, ...(coverage === undefined ? {} : { coverage }) }
+      : { asOf, scope, accountRef: ref, source: 'gateway', ...split, ...(coverage === undefined ? {} : { coverage, retainedIds:retainedDefaultIds(cached,coverage,split.ids) }) }
     ctx.logger.info(
       `llm-opendesign-go: catalog ${payload.source} (${split.ids.length} models, ${split.imageIds.length} image)${result.ok ? '' : ` reason=${result.reason} status=${result.status ?? 'n/a'}`}`,
     )
@@ -608,8 +609,8 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       if (valid()) publishDiagnostics(activeCredential!==undefined,current().apiKeyEnv,desiredError??(profile!==undefined&&!registered?'等待 DSH 原生厂商热更新':undefined))
     })().catch((error:unknown)=>{
       if (!valid()) return
-      registered=false
-      registeredModelCount=0
+      registered=ctx.llm.listProviders().some(p=>p.id===PROVIDER_ID)
+      if(!registered)registeredModelCount=0
       // Settings conflicts are retried by the existing watcher; never overwrite
       // a concurrent native settings edit with an unconditional write.
       publishDiagnostics(activeCredential!==undefined,current().apiKeyEnv,error instanceof Error?error.message:'原生厂商配置同步失败')
@@ -640,9 +641,15 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       if(nativeSettings===undefined){
         publishDiagnostics(active!==undefined,c.apiKeyEnv,'宿主尚未提供可写的原生模型配置')
       }
-      requestProfile(profile)
+      const catalog=catalogForConfig(c)
+      const warning=profile===undefined&&!pendingCatalog?(catalog?.error??catalog?.coverage?.error??(active?'当前目录没有已选文本模型，请同步模型或手动启用':'当前账号凭据不可用')):catalog?.error??catalog?.coverage?.error
+      requestProfile(profile,warning)
     } catch(error:unknown){
-      requestProfile(undefined,error instanceof Error?error.message:'原生厂商配置生成失败')
+      const message=error instanceof Error?error.message:'原生厂商配置生成失败'
+      const selected=new Set(selectedNativeModels(c).map(row=>row.id))
+      const previous=active&&desiredProfile?.apiKeyEnv===active.ref&&desiredProfile.baseURL===c.baseURL?desiredProfile:undefined
+      const models=previous?.models.filter(row=>selected.has(row.id))??[]
+      requestProfile(previous&&models.length?{...previous,models}:undefined,message)
     }
   }
 
@@ -717,6 +724,8 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       const key = await resolve(ref)
       if (!isCurrent()) return
       if (key === undefined) {
+        // Credential service injection may follow initial plugin activation.
+        if(injectedResolver===undefined){pendingCatalog=true;return}
         activeCredential = undefined
         liveCatalog = undefined
         lastCatalog = undefined

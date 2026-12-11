@@ -3,6 +3,9 @@
  */
 import { catalogForConfig, catalogRowsOf } from './catalog.ts'
 import { browserAccount, deviceWorkspaceHeader } from './browser-account.ts'
+import { coverageOf } from './model-coverage.ts'
+import type { CoverageSnapshot } from './model-coverage.ts'
+import type { CatalogSnapshot } from './catalog.ts'
 import { permitsModel } from './entitlement.ts'
 import { MODEL_DEFAULTS, officialEffortsOf, parseEnabledModels, parseModelParams, protocolForModel } from './model-params.ts'
 import { DISPLAY_NAME } from './config-contract.ts'
@@ -57,10 +60,24 @@ export function manualModelIds(config: OpenDesignConfig | undefined): string[] {
   return scope===undefined?[]:manualSelections(config)[scope]??[]
 }
 
+/** Keep prior defaults on inconclusive billing results, not on confirmed non-coverage or identity invalidation. */
+export function retainedDefaultIds(previous:CatalogSnapshot|undefined, coverage:CoverageSnapshot, ids:readonly string[]):string[] {
+  if(previous?.coverage?.binding!==coverage.binding||previous.coverage.status==='invalid'||coverage.status==='invalid')return []
+  return ids.filter(id=>previous.ids.includes(id)&&coverageOf(coverage,id)==='unknown'&&
+    (previous.coverage!.models[id]==='included'||previous.retainedIds?.includes(id)))
+}
+
+function defaultNativeModels(config:OpenDesignConfig) {
+  const catalog=catalogForConfig(config)
+  return nativeDirectoryModels(config).filter(row=>permitsModel(config,row.id)||
+    (browserAccount(config)&&catalog?.retainedIds?.includes(row.id)&&coverageOf(catalog.coverage,row.id)==='unknown'))
+}
+
 export function eligibleNativeModels(config: OpenDesignConfig | undefined) {
   if(!config)return []
   const manual=new Set(manualModelIds(config))
-  return nativeDirectoryModels(config).filter(row=>permitsModel(config,row.id)||manual.has(row.id))
+  const defaults=new Set(defaultNativeModels(config).map(row=>row.id))
+  return nativeDirectoryModels(config).filter(row=>defaults.has(row.id)||manual.has(row.id))
 }
 
 export function selectedNativeModels(config: OpenDesignConfig | undefined) {
@@ -78,11 +95,12 @@ export function toggleNativeModel(config: OpenDesignConfig, id: string): {enable
   const saved=manualSelections(config)
   const manual=new Set(saved[scope]??[])
   const stored=config.enabledModels??parseEnabledModels(config.enabledModelsJson)
-  const automatic=directory.filter(row=>permitsModel(config,row.id))
+  const automatic=defaultNativeModels(config)
+  const defaultOn=automatic.some(row=>row.id===id)
   const selected=new Set(stored.length?stored:automatic.map(row=>row.id))
   const on=!selectedNativeModels(config).some(row=>row.id===id)
   if(on){
-    if(permitsModel(config,id))selected.add(id)
+    if(defaultOn)selected.add(id)
     else manual.add(id)
   }else{
     selected.delete(id)
@@ -92,7 +110,7 @@ export function toggleNativeModel(config: OpenDesignConfig, id: string): {enable
   // nonempty selection when the last automatic model is disabled but manual models remain.
   const ids=directory.filter(row=>selected.has(row.id)||manual.has(row.id)).map(row=>row.id)
   // A non-covered opt-in does not turn the automatic covered-model default into a fixed list.
-  const keepDefault=!stored.length&&!permitsModel(config,id)
+  const keepDefault=!stored.length&&!defaultOn
   const next={...saved,[scope]:[...manual]}
   if(!manual.size)delete next[scope]
   const result={enabledModelsJson:keepDefault?'':JSON.stringify(ids),manualEnabledModelsJson:JSON.stringify(next),on}

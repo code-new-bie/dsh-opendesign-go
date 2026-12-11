@@ -131,6 +131,8 @@ export interface CatalogSnapshot {
   readonly accountRef?: string
   readonly metadata?: Readonly<Record<string, GatewayModelMetadata>>
   readonly coverage?: CoverageSnapshot
+  /** Previously covered directory models retained while coverage is unknown. */
+  readonly retainedIds?: readonly string[]
   /** Model ids in display order. Empty is a real answer, not a missing one. */
   readonly ids: readonly string[]
   /**
@@ -230,6 +232,7 @@ export function parseCatalog(raw: string | undefined): CatalogSnapshot | undefin
   const coverage = parseCoverage(row.coverage, clean)
   return {
     ...(coverage === undefined ? {} : { coverage }),
+    ...(Array.isArray(row.retainedIds) ? {retainedIds:clean.filter(id=>(row.retainedIds as unknown[]).includes(id))} : {}),
     asOf: typeof row.asOf === 'string' && row.asOf.length > 0 ? row.asOf : undefined,
     source,
     ...(typeof row.scope === 'string' ? { scope: row.scope } : {}),

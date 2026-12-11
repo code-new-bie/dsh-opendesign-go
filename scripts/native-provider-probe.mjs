@@ -21,8 +21,12 @@ const secondModel='native-probe-second-model'
 const secondKey='local-second-key'
 const key = 'local-probe-key'
 const seen = []
+let directoryFailure=false
+let directoryRequests=0
 const server = createServer(async (req,res) => {
   if (req.method === 'GET' && req.url === '/v1/models') {
+    directoryRequests++
+    if(directoryFailure){res.writeHead(503).end();return}
     const selected=req.headers.authorization==='Bearer '+key?model:req.headers.authorization==='Bearer '+secondKey?secondModel:undefined
     if(selected===undefined){res.writeHead(401).end();return}
     res.writeHead(200,{'content-type':'application/json'})
@@ -118,6 +122,14 @@ try {
   await mutate('opendesign-go',[{op:'set',path:['refreshNonce'],value:'models:'+Date.now()}])
   await new Promise(r=>setTimeout(r,5500))
   assert.equal(route()?.models?.[0]?.maxTokens,4096)
+  directoryFailure=true
+  const beforeFailure=directoryRequests
+  await mutate('opendesign-go',[{op:'set',path:['refreshNonce'],value:'models:'+Date.now()}])
+  await waitFor(()=>directoryRequests>beforeFailure,'directory retry was not requested')
+  await new Promise(r=>setTimeout(r,1500))
+  assert.equal(route()?.models?.[0]?.maxTokens,4096)
+  assert.deepEqual((await ctx.llm.listModels(provider)).map(m=>m.id),[model])
+  directoryFailure=false
   // Switching accounts must replace the model membership and runtime key.
   await mutate('opendesign-go',[{op:'set',path:['apiKeyEnv'],value:'OPENDESIGN_SECOND_KEY'}])
   await waitFor(async()=>route()?.apiKeyEnv==='OPENDESIGN_SECOND_KEY'&&(await ctx.llm.listModels(provider)).map(m=>m.id).join(',')===secondModel,'account switch did not replace native catalog')

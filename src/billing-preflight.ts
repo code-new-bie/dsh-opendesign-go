@@ -77,6 +77,7 @@ export async function readModelCoverage(
   let fatal = false
   let rateLimited = false
   const tiers = new Set<string>()
+  let tierConflict=false
   const confirmed = new Set<string>()
   const clear = (id: string) => { models[id] = 'unknown'; delete verifiedAt[id] }
   await Promise.all(Array.from({length:Math.min(PREFLIGHT_CONCURRENCY,targets.length)},async()=>{
@@ -88,7 +89,7 @@ export async function readModelCoverage(
       failures[id]='timeout'
       try {
         const response = await fetcher(url,{method:'GET',redirect:'error',credentials:'omit',headers:{authorization:`Bearer ${grant.controlKey}`,accept:'application/json'},signal:requestSignal})
-        if (response.status === 401 || response.status === 403 || response.redirected || (response.url && response.url !== url)) { fatal = true; break }
+        if (response.status === 401 || response.redirected || (response.url && response.url !== url)) { fatal = true; break }
         if (!response.ok) {
           failures[id]=`http-${response.status}`
           if (!transientHttp(response.status)) clear(id)
@@ -110,11 +111,15 @@ export async function readModelCoverage(
         pending.delete(id)
         delete failures[id]
         if (row.tier) tiers.add(row.tier)
-        if (tiers.size > 1) { fatal = true; break }
+        if (tiers.size > 1) tierConflict=true
       } catch { failures[id]=requestSignal.aborted?'timeout':'network' /* Only transport errors keep old verification times. */ }
     }
   }))
   if (signal.aborted || fatal) return invalid(signal.aborted ? '权益核验已取消' : '授权失效或权益身份/档位不一致，已清除权益')
+  if(tierConflict){
+    for(const id of unique){clear(id);pending.add(id);failures[id]='tier-conflict'}
+    return snapshot(undefined,'套餐档位响应不一致，权益待重新核实')
+  }
   const tier = [...tiers][0] ?? cache.tier
   // A changed plan invalidates previous unrefreshed rows, even during an incremental retry.
   if (cache.tier && tier && cache.tier !== tier) {

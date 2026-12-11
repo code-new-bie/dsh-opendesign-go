@@ -314,12 +314,12 @@ export function OpenDesignSection({
       <Card
         title="原生厂商同步"
         description="通用模型参数请在 DSH 设置 → 模型中编辑。"
-        actions={<Button onClick={()=>{
+        actions={<><Button disabled={!editable} onClick={()=>{void form.set('refreshNonce','models:'+Date.now()).then(ok=>{if(ok===false)setCopyNotice('宿主拒绝同步请求')}).catch(()=>setCopyNotice('同步请求失败，请重试'))}}>同步模型</Button><Button onClick={()=>{
           const catalog=catalogForConfig(value)
           const diagnostic={version:PLUGIN_VERSION,bootstrapProtocol:value?.protocol,route:{registered:routeState?.registered,credentialResolved:routeState?.credentialResolved,expectedModelCount:expectedCount,actualModelCount:routeState?.modelCount,coveredCount,directoryCount},quota:{asOf:usage?.asOf,tier:usage?.tier,errorKind:usage?.errorKind,windows:usage?.windows.map(w=>({durationSeconds:w.durationSeconds,status:w.status})),walletAvailable:usage?.wallet!==undefined},coverage:{checkedAt:catalog?.coverage?.checkedAt,status:catalog?.coverage?.status,modelCount:catalog?.ids.length,failures:catalog?.coverage?.failures}}
           // Explicit allowlist: no raw config, authorization headers, keys, account identifiers or response values.
           void (async()=>{try{await navigator.clipboard.writeText(JSON.stringify(diagnostic,null,2));setCopyNotice('已复制脱敏诊断')}catch{setCopyNotice('复制失败，请检查剪贴板权限')}})()
-        }}>复制诊断</Button>}
+        }}>复制诊断</Button></>}
         badge={!enabled?<Badge>已停用</Badge>:synchronized?<Badge tone="ok">已同步</Badge>:routeState?.lastError?<Badge tone="warn">待处理</Badge>:<Badge>待同步</Badge>}
       >
         {copyNotice && <p role="status" className={styles.routeLine}>{copyNotice}</p>}
