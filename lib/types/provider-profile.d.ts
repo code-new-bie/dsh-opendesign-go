@@ -18,9 +18,17 @@ export interface NativeProviderProfile {
         maxTokensField: 'max_tokens';
     };
 }
-/** Same population for UI and native profile; never count image-generation rows. */
+/** Only current, successfully discovered text models can enter a native provider. */
+export declare function nativeDirectoryModels(config: OpenDesignConfig | undefined): import("./catalog.ts").CatalogModel[];
+export declare function manualModelIds(config: OpenDesignConfig | undefined): string[];
 export declare function eligibleNativeModels(config: OpenDesignConfig | undefined): import("./catalog.ts").CatalogModel[];
 export declare function selectedNativeModels(config: OpenDesignConfig | undefined): import("./catalog.ts").CatalogModel[];
+/** A manual opt-in never modifies the official entitlement result or enables other models. */
+export declare function toggleNativeModel(config: OpenDesignConfig, id: string): {
+    enabledModelsJson: string;
+    manualEnabledModelsJson: string;
+    on: boolean;
+} | undefined;
 /** A registry profile belongs to exactly the selected account and one wire protocol.
  * An absent live catalog never creates an inferred or seed model route.
  */

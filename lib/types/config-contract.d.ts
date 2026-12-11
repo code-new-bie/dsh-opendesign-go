@@ -16,7 +16,7 @@ export declare const DISPLAY_NAME = "OpenDesign Go";
  * a single file with no reliable path back to its own package, and the update
  * check needs a value it can compare without filesystem access.
  */
-export declare const PLUGIN_VERSION = "0.1.40";
+export declare const PLUGIN_VERSION = "0.1.41";
 /** Settings namespace this plugin installs and the Web page edits. */
 export declare const SETTINGS_NAMESPACE = "llm-opendesign-go";
 /**
@@ -164,6 +164,8 @@ export interface OpenDesignConfig {
      * the picker, so hiding one must not require editing the composition.
      */
     readonly enabledModelsJson: string;
+    /** Explicit non-default model opt-ins, scoped to account directory and browser grant. */
+    readonly manualEnabledModelsJson?: string;
     /** Optional account/workspace-bound allowlist; empty leaves directory mode unchanged. */
     readonly verifiedModelsJson?: string;
     /**

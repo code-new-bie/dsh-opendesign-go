@@ -99,6 +99,9 @@ export interface LiveConfig {
     readonly enabledModelsJson: {
         get(): string;
     };
+    readonly manualEnabledModelsJson?: {
+        get(): string;
+    };
     readonly verifiedModelsJson?: {
         get(): string;
     };
