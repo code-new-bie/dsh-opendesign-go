@@ -108,14 +108,14 @@ jobs:
             git push origin HEAD:refs/heads/market
           fi
           echo "Native market and Release ready: $tag ($commit)" >> "$GITHUB_STEP_SUMMARY"
-      - name: Clean merged v0.1.40 candidate refs after publication
+      - name: Clean merged v0.1.41 candidate refs after publication
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$(node -p 'require("./package.json").version')" == "0.1.40" ]] || exit 0
+          [[ "$(node -p 'require("./package.json").version')" == "0.1.41" ]] || exit 0
           git fetch origin main --tags
-          git merge-base --is-ancestor 3cbea7923e5e2ba022cc4ef33ee7f55996b7aa6e origin/main
-          git merge-base --is-ancestor 3cbea7923e5e2ba022cc4ef33ee7f55996b7aa6e v0.1.40
+          git merge-base --is-ancestor 92618f6eda9c4d53c50c0b50bf68f72a8802af13 origin/main
+          git merge-base --is-ancestor 92618f6eda9c4d53c50c0b50bf68f72a8802af13 v0.1.41
           while read -r branch expected; do
             actual="$(git ls-remote --heads origin "refs/heads/$branch" | cut -f1)"
             [[ -n "$actual" ]] || continue
@@ -123,9 +123,10 @@ jobs:
               echo "Preserve changed branch $branch"
               continue
             fi
+            git merge-base --is-ancestor "$expected" v0.1.41
             git push --force-with-lease="refs/heads/$branch:$expected" origin ":refs/heads/$branch"
             echo "Removed $branch" >> "$GITHUB_STEP_SUMMARY"
           done <<'REFS'
-          feat/v0.1.40-git-sync e27125690b1302f39f3933e5f3a08f79e37817a2
-          dist/candidate-v0.1.40-e2712569 3cbea7923e5e2ba022cc4ef33ee7f55996b7aa6e
+          feat/v0.1.41-manual-models a19e13eaf300e9d0bb2d9fe0b28e32cadd0617b6
+          dist/candidate-v0.1.41-a19e13ea 92618f6eda9c4d53c50c0b50bf68f72a8802af13
           REFS
