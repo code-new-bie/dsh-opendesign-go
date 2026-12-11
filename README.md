@@ -4,11 +4,19 @@
 
 当前版本：[v0.1.42](https://github.com/code-new-bie/dsh-opendesign-go/releases/tag/v0.1.42)，最低 DSH 0.2.2-rc.5。
 
-本仓库是独立维护的 Fork，保留原包名 `dsh-opendesign-go` 与 Provider ID，通过本仓库的 Release 和自定义插件索引分发，不使用上游同名 npm 包。
+本仓库是独立维护的 Fork，保留原包名 `dsh-opendesign-go` 与 Provider ID，通过本仓库的独立 npm scoped 包、Release 和自定义插件索引分发，不使用上游同名 npm 包。
 
 ## 安装与更新
 
-在 DSH 插件管理器输入：
+通过 [npm](https://www.npmjs.com/package/@code-new-bie/dsh-opendesign-go) 安装：
+
+```powershell
+dsh plugin --profile web add @code-new-bie/dsh-opendesign-go
+```
+
+桌面端将 `web` 替换为 `desktop`，安装前退出桌面程序。同一 Profile 不要同时安装 scoped 包与 GitHub 发行包。迁移与更新参见 [安装与升级](docs/install-upgrade.md)。
+
+也可在 DSH 插件管理器输入：
 
 ```text
 github:code-new-bie/dsh-opendesign-go

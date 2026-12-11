@@ -20,6 +20,7 @@ npm run verify:load # 校验产物能在 Cordis 上挂载
 - 版本号同步更新 `package.json`、`package-lock.json`（顶层和根包）与 `src/config-contract.ts` 的 `PLUGIN_VERSION`；`npm run compile` 检查包版本与常量是否一致。
 - `lib/` 是提交进仓库的构建产物，改源码后要 `npm run compile` 再提交。
 - `CHANGELOG.md` 按版本分节，顶部为最新版。
+- 新正式 Release 与 market 更新完成后触发 npm scoped 发行，使用 Trusted Publishing；不重复发布已有版本，不为文档或工作流变更增加版本号。
 
 ## Agent skills
 

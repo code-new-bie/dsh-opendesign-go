@@ -5,7 +5,7 @@ on:
     types: [completed]
     branches: [main]
 permissions:
-  actions: read
+  actions: write
   contents: write
 concurrency:
   group: independent-market-publication
@@ -43,6 +43,7 @@ jobs:
           run-id: ${{ env.RUN_ID }}
           github-token: ${{ github.token }}
       - name: Verify archive, fixed Git source and publish release plus native market index
+        id: release
         env:
           VERIFIED_SHA: ${{ steps.verified.outputs.sha }}
         shell: bash
@@ -93,11 +94,13 @@ jobs:
           else
             [[ "$existing" == "$commit" ]]
           fi
+          created=false
           if gh release view "$tag" --repo "$REPO" --json isDraft,isPrerelease,assets > "$temp/release.json" 2>/dev/null; then
             jq -e --arg a "$archive" '.isDraft==false and .isPrerelease==false and ([.assets[].name]|index($a)!=null and index("SHA256SUMS")!=null)' "$temp/release.json"
           else
             printf 'CI-verified build; real desktop acceptance is separate.\n\nGitHub install: `github:code-new-bie/dsh-opendesign-go` (repeat installation depends on the host). Optional native market index:\nhttps://raw.githubusercontent.com/code-new-bie/dsh-opendesign-go/market/market.json\n\nPinned Git spec: `git+https://github.com/code-new-bie/dsh-opendesign-go.git#%s`\n' "$commit" > "$temp/notes.md"
             gh release create "$tag" "candidate-dist/$archive" candidate-dist/SHA256SUMS --repo "$REPO" --verify-tag --title "OpenDesign Go $tag" --notes-file "$temp/notes.md"
+            created=true
           fi
           cd "$temp/market"
           if ! git diff --quiet -- market.json; then
@@ -108,6 +111,18 @@ jobs:
             git push origin HEAD:refs/heads/market
           fi
           echo "Native market and Release ready: $tag ($commit)" >> "$GITHUB_STEP_SUMMARY"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "created=$created" >> "$GITHUB_OUTPUT"
+      - name: Dispatch npm publication for new formal release
+        if: steps.release.outputs.created == 'true'
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh workflow run npm-scoped.yml --repo "$REPO" --ref main -f version="$VERSION" -f publish=true
+          echo "Requested npm publication for $VERSION" >> "$GITHUB_STEP_SUMMARY"
       - name: Clean merged v0.1.42 candidate refs after publication
         shell: bash
         run: |

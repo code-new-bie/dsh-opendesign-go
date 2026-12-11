@@ -1,16 +1,16 @@
 name: npm scoped distribution
 on:
   push:
-    branches: [main, 'feat/npm-scoped-distribution']
+    branches: [main]
     paths:
       - scripts/stage-npm.mjs
+      - scripts/publish-npm.sh
       - .github/workflows/npm-scoped.yml
   workflow_dispatch:
     inputs:
       version:
         description: Published GitHub release version (without v)
         required: true
-        default: '0.1.42'
         type: string
       publish:
         description: Publish the verified archive using npm Trusted Publishing
@@ -31,10 +31,26 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Resolve formal release
+        id: release
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$REQUESTED_VERSION"
+          if [[ -z "$version" ]]; then
+            tag="$(gh release view --json tagName --jq .tagName)"
+            version="${tag#v}"
+          fi
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          bash -n scripts/publish-npm.sh
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Build scoped package from an immutable release
         shell: bash
         env:
-          VERSION: ${{ inputs.version || '0.1.42' }}
+          VERSION: ${{ steps.release.outputs.version }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -57,7 +73,7 @@ jobs:
       - name: Test actual DSH CLI web profile installation
         shell: bash
         env:
-          VERSION: ${{ inputs.version || '0.1.42' }}
+          VERSION: ${{ steps.release.outputs.version }}
           DSH_HOME: ${{ runner.temp }}/dsh-scoped-test
         run: |
           set -euo pipefail
@@ -89,6 +105,9 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   publish:
+    concurrency:
+      group: npm-scoped-publication
+      cancel-in-progress: false
     needs: package
     if: github.repository == 'code-new-bie/dsh-opendesign-go' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.publish
     runs-on: ubuntu-latest
@@ -96,9 +115,13 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+          registry-url: https://registry.npmjs.org/
       - uses: actions/download-artifact@v4
         with:
           name: npm-scoped-package
@@ -114,5 +137,4 @@ jobs:
           sha256sum -c SHA256SUMS
           archive="code-new-bie-dsh-opendesign-go-$VERSION.tgz"
           tar -xOf "$archive" package/package.json | node -e 'let s="";process.stdin.on("data",x=>s+=x).on("end",()=>{const p=JSON.parse(s);if(p.name!=="@code-new-bie/dsh-opendesign-go"||p.version!==process.env.VERSION)process.exit(1)})'
-          npm publish "$archive" --access public --ignore-scripts --registry=https://registry.npmjs.org/
-          npm view "@code-new-bie/dsh-opendesign-go@$VERSION" version --registry=https://registry.npmjs.org/
+          bash "$GITHUB_WORKSPACE/scripts/publish-npm.sh" "$VERSION" "$archive"

@@ -54,15 +54,17 @@ main 的 Subscription discovery candidate 双平台 CI 成功后，Publish verif
 
 原有发布流程不修改用户机器。npm scoped 发行由独立工作流从正式 Git 标签构建。
 
-## npm scoped 发行（准备中）
+## npm scoped 发行
 
-目标安装命令：`dsh plugin --profile web add @code-new-bie/dsh-opendesign-go`。桌面端使用 `--profile desktop`（先完全退出桌面程序）。
+```powershell
+dsh plugin --profile web add @code-new-bie/dsh-opendesign-go
+```
 
-npm 包与 GitHub 包同源，保留 Provider ID、配置 ID 和凭据引用；不要在同一 Profile 同时安装两个包。迁移前备份配置和凭据，先移除旧包再安装新包，核对原生厂商及账号；宿主可能清理旧配置。
+桌面端使用 `--profile desktop`，先完全退出桌面程序。可用 `npm view @code-new-bie/dsh-opendesign-go version` 查询已发布版本。npm 包与 GitHub 包同源，保留 Provider ID、配置 ID 和凭据引用；不要在同一 Profile 同时安装两个包。迁移前按上述方式备份配置和凭据，先移除旧包再安装新包，核对原生厂商及账号；宿主可能清理旧配置。
 
-维护者在 Actions 的 npm scoped distribution 工作流选择正式版本构建并测试，下载验证后的 npm-scoped-package。首次发布通过独立 `npm-bootstrap.yml` 工作流（仅发布已验证的 v0.1.42，使用仓库临时 `NPM_TOKEN`，发布前核对 npm 登录身份，不申请 OIDC 权限）或本机 `npm publish <scoped-tgz> --access public` 完成。首次发布成功后撤销临时 Token，并删除仓库对应 Secret。在 npm 包设置添加 GitHub Actions Trusted Publisher：owner `code-new-bie`、repository `dsh-opendesign-go`、workflow `npm-scoped.yml`。后续可手动运行 main 的工作流并选择 publish。无需向仓库提供长期 npm token。
+正式 GitHub Release 创建并完成 market 更新后，发布工作流触发 `npm-scoped.yml`。该工作流从正式标签构建，运行宿主与 CLI 安装测试，校验安装包后使用 npm Trusted Publishing 发布。已存在的版本不覆盖。npm 发布成功后核对公共注册表版本和完整性；查询异常不等同于发布失败。
 
-npm 注册表可查询到对应正式版本后才使用上述包名安装。
+若 npm 发布失败，可在 Actions 的 npm scoped distribution 工作流手动选择 main，填写正式版本并勾选 publish。仅构建时不勾选。维护者的 Trusted Publisher 配置为 GitHub Actions、owner `code-new-bie`、repository `dsh-opendesign-go`、workflow `npm-scoped.yml`，Environment 留空。无需长期 npm Token；首次 OIDC 发布验证成功后撤销不再使用的临时 Token。
 
 ## 卸载
 
