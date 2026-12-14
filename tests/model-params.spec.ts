@@ -18,10 +18,10 @@ import {
 } from '../src/model-params.ts'
 
 describe('gateway model defaults', () => {
-  it('covers every model the Go plan grants', () => {
+  it('pins the known model defaults table', () => {
     // A model without defaults loses its context display and output cap, which
     // silently truncates conversations instead of failing visibly.
-    expect(Object.keys(MODEL_DEFAULTS)).toHaveLength(14)
+    expect(Object.keys(MODEL_DEFAULTS)).toHaveLength(15)
   })
 
   it('uses the vendor-published DeepSeek limits, not the gateway metadata', () => {
@@ -80,6 +80,7 @@ describe('gateway model defaults', () => {
       // and the gateway's own `input_modalities: ["text"]` is wrong for it.
       'deepseek-v4.1-flash',
       'deepseek-v4.1-flash-eco',
+      'deepseek-v4.1-flash-1214',
       // Both retired ids are served by DeepSeek-V4.1-Flash-1017, so they inherit
       // its image support. One was previously declared text-only, which
       // described the same backend two different ways.

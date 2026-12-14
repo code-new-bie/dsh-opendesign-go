@@ -4,7 +4,7 @@
  * `GET https://amr-api.open-design.ai/api/v1/public/model-prices` is public and
  * needs no credential. Nothing fetches it at run time: `PRICES_URL` is recorded
  * so a reader can re-derive this table, and every value below was copied from
- * that endpoint. Filling the gap would mean another network call on the request
+ * that endpoint (1214 row checked 2026-12-15). Filling the gap would mean another network call on the request
  * path, for a list that changes a few times a month at most.
  *
  * Only the **base tier** is represented. Nine rows on the endpoint carry a

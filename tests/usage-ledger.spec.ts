@@ -23,7 +23,7 @@ function entry(overrides: Partial<LedgerEntry> = {}): LedgerEntry {
 
 describe('price list', () => {
   it('carries the models the gateway actually serves', () => {
-    expect(BASE_PRICES.length).toBe(41)
+    expect(BASE_PRICES.length).toBe(42)
     const flash = priceOf('deepseek-v4.1-flash')
     expect(flash?.input).toBe(0.3)
     expect(flash?.output).toBe(1.2)

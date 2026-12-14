@@ -1,5 +1,10 @@
 # 更新记录
 
+## 0.1.44
+
+- 适配 OpenDesign Go 的 DeepSeek V4.1 Flash 1214：精确模型 ID、图片输入、上下文和输出规格，以及原样映射的四档思考等级。旧版 Flash 和 Eco 保持原有设置。
+- 新增 1214 的 Coding Plan 常规 0.5× 参考倍率；不与 API 钱包费率混用。浏览器账号仍按工作空间权益核验，不自动启用未核实模型。
+
 ## 0.1.43
 
 - npm scoped 正式发行接入 GitHub Release 和 Market 发布流程，使用 Trusted Publishing，不再依赖临时 Token。

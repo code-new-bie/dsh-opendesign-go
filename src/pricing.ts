@@ -4,7 +4,7 @@
  * `GET https://amr-api.open-design.ai/api/v1/public/model-prices` is public and
  * needs no credential. Nothing fetches it at run time: `PRICES_URL` is recorded
  * so a reader can re-derive this table, and every value below was copied from
- * that endpoint. Filling the gap would mean another network call on the request
+ * that endpoint (1214 row checked 2026-12-15). Filling the gap would mean another network call on the request
  * path, for a list that changes a few times a month at most.
  *
  * Only the **base tier** is represented. Nine rows on the endpoint carry a
@@ -35,6 +35,7 @@ export const BASE_PRICES: readonly ModelPrice[] = [
   { model: 'claude-sonnet-5', input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
   { model: 'claude-sonnet-5.5', input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
   { model: 'deepseek-v4.1-flash', input: 0.3, output: 1.2, cacheRead: 0.006 },
+  { model: 'deepseek-v4.1-flash-1214', input: 0.3, output: 1.2, cacheRead: 0.006 },
   // The slow tier is priced identically to the model it mirrors; the endpoint
   // publishes the same input/output/cacheRead triple for both.
   { model: 'deepseek-v4.1-flash-eco', input: 0.3, output: 1.2, cacheRead: 0.006 },

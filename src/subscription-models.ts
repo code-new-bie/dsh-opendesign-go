@@ -1,5 +1,5 @@
 /**
- * Published plan catalog, checked 2026-12-10.
+ * Published plan catalog, checked 2026-12-15.
  * https://open-design.ai/zh/pricing/
  * https://open-design.ai/zh/model-credits/
  * This is a dated policy reference, not an account entitlement API.
@@ -8,13 +8,14 @@
  */
 import type { PlanTier } from './plans.ts'
 
-export const PLAN_CATALOG_DATE = '2026-12-10'
+export const PLAN_CATALOG_DATE = '2026-12-15'
 export const PLAN_CATALOG_URL = 'https://open-design.ai/zh/pricing/'
 /** Official normal Coding Plan debit rules; promotions are not baked in. */
 export const MODEL_CREDITS_URL = 'https://open-design.ai/zh/model-credits/'
 const CODING_MULTIPLIERS: Readonly<Record<string, number>> = Object.freeze({
   'deepseek-v4.1-flash-eco': 0.27,
   'deepseek-v4.1-flash': 0.5,
+  'deepseek-v4.1-flash-1214': 0.5,
   'deepseek-v4-flash': 1,
   'deepseek-v4-flash-vision-exp': 1,
   'deepseek-v4-pro': 1,

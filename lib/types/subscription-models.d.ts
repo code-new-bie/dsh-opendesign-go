@@ -1,5 +1,5 @@
 /**
- * Published plan catalog, checked 2026-12-10.
+ * Published plan catalog, checked 2026-12-15.
  * https://open-design.ai/zh/pricing/
  * https://open-design.ai/zh/model-credits/
  * This is a dated policy reference, not an account entitlement API.
@@ -7,7 +7,7 @@
  * are included. Unknown aliases and promotions are not inferred.
  */
 import type { PlanTier } from './plans.ts';
-export declare const PLAN_CATALOG_DATE = "2026-12-10";
+export declare const PLAN_CATALOG_DATE = "2026-12-15";
 export declare const PLAN_CATALOG_URL = "https://open-design.ai/zh/pricing/";
 /** Official normal Coding Plan debit rules; promotions are not baked in. */
 export declare const MODEL_CREDITS_URL = "https://open-design.ai/zh/model-credits/";

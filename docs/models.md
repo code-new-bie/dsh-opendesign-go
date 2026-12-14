@@ -41,14 +41,17 @@ DSH 负责上下文、`max_tokens`、流式响应、图片输入及工具调用�
 
 已知官方思考等级及明确的网关声明映射为 DSH reasoningEfforts；关闭显示为 off，底层按协议映射。宿主无法表达的 ultra 不注入。不对未知模型猜测等级；真实网关的各模型/协议行为尚未全面实测。
 
+DeepSeek V4.1 Flash 1214（`deepseek-v4.1-flash-1214`）与旧 Flash、Eco 是不同 ID。按 [OpenDesign 模型页](https://go.open-design.ai/models/deepseek-v4-1-flash-1214/)，支持文本和图片输入、1,048,576 上下文、393,216 最大输出，思考等级为 `low / medium / high / max`（网关默认 `high`）。刷新模型目录后按账号权益同步，不替换原来的模型选择。
+
 ## Coding Plan 官方常规倍率
 
-数据来源：[OpenDesign 官方模型额度说明](https://open-design.ai/zh/model-credits/)；核对日期 2026-12-10。源码 src/subscription-models.ts。
+数据来源：[OpenDesign 官方模型额度说明](https://open-design.ai/zh/model-credits/)；核对日期 2026-12-15。源码 src/subscription-models.ts。
 
 | 模型 ID | 常规额度倍率 |
 | --- | ---: |
 | deepseek-v4.1-flash-eco | 0.27× |
 | deepseek-v4.1-flash | 0.5× |
+| deepseek-v4.1-flash-1214 | 0.5× |
 | deepseek-v4-flash | 1× |
 | deepseek-v4-flash-vision-exp | 1× |
 | deepseek-v4-pro | 1× |

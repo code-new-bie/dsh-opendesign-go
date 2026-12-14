@@ -17,6 +17,7 @@ import * as plugin from './lib/index.js'
 
 const provider = 'dsh-opendesign-go'
 const model = 'deepseek-v4.1-flash'
+const model1214 = 'deepseek-v4.1-flash-1214'
 const secondModel='native-probe-second-model'
 const secondKey='local-second-key'
 const key = 'local-probe-key'
@@ -27,10 +28,10 @@ const server = createServer(async (req,res) => {
   if (req.method === 'GET' && req.url === '/v1/models') {
     directoryRequests++
     if(directoryFailure){res.writeHead(503).end();return}
-    const selected=req.headers.authorization==='Bearer '+key?model:req.headers.authorization==='Bearer '+secondKey?secondModel:undefined
+    const selected=req.headers.authorization==='Bearer '+key?[model,model1214]:req.headers.authorization==='Bearer '+secondKey?[secondModel]:undefined
     if(selected===undefined){res.writeHead(401).end();return}
     res.writeHead(200,{'content-type':'application/json'})
-    res.end(JSON.stringify({object:'list',data:[{id:selected,object:'model',owned_by:'probe'}]}))
+    res.end(JSON.stringify({object:'list',data:selected.map(id=>({id,object:'model',owned_by:'probe'}))}))
     return
   }
   if (req.method === 'POST' && req.url === '/v1/chat/completions') {
@@ -104,7 +105,7 @@ try {
   assert.equal(route().apiKeyEnv,'OPENDESIGN_API_KEY')
   assert.equal(route().baseURL,baseURL)
   const models = await ctx.llm.listModels(provider)
-  assert.deepEqual(models.map(m=>m.id),[model])
+  assert.deepEqual(models.map(m=>m.id),[model,model1214])
   const metadata=await ctx.llm.resolveModelInfo(provider,model)
   assert.equal(metadata.id,model)
   const chunks=[]
@@ -116,6 +117,16 @@ try {
   assert.equal(seen[0].body.stream,true)
   assert.equal(seen[0].body.reasoning_effort,'none')
   assert.equal(seen[0].body.max_tokens,32)
+  const latest = route().models.find(row=>row.id===model1214)
+  assert.equal(latest.contextWindow,1_048_576)
+  assert.equal(latest.maxTokens,393_216)
+  assert.deepEqual(latest.input,['text','image'])
+  assert.deepEqual(latest.reasoningEfforts,{low:'low',medium:'medium',high:'high',max:'max'})
+  const latestChunks=[]
+  for await (const chunk of ctx.llm.stream({provider,model:model1214,maxTokens:32,reasoningEffort:'medium',messages:[{role:'user',content:[{type:'text',text:'hi'}]}]})) latestChunks.push(chunk)
+  assert(latestChunks.some(c=>c.type==='finish' && c.reason.kind==='stop'),JSON.stringify(latestChunks))
+  assert.equal(seen.at(-1).body.model,model1214)
+  assert.equal(seen.at(-1).body.reasoning_effort,'medium')
   // Native edits are not overwritten on ordinary subscription refresh.
   await mutate('llm-pi-ai',[{op:'set',path:['providers',provider,'models', '0','maxTokens'],value:4096}])
   await waitFor(()=>route()?.models?.[0]?.maxTokens===4096,'native model tuning was not saved')
@@ -128,7 +139,7 @@ try {
   await waitFor(()=>directoryRequests>beforeFailure,'directory retry was not requested')
   await new Promise(r=>setTimeout(r,1500))
   assert.equal(route()?.models?.[0]?.maxTokens,4096)
-  assert.deepEqual((await ctx.llm.listModels(provider)).map(m=>m.id),[model])
+  assert.deepEqual((await ctx.llm.listModels(provider)).map(m=>m.id),[model,model1214])
   directoryFailure=false
   // Switching accounts must replace the model membership and runtime key.
   await mutate('opendesign-go',[{op:'set',path:['apiKeyEnv'],value:'OPENDESIGN_SECOND_KEY'}])

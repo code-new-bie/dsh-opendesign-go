@@ -137,6 +137,7 @@ export const MODEL_DEFAULTS: Readonly<Record<string, ModelParams>> = {
   'deepseek-v4-flash-vision-exp': { contextWindow: 1_048_576, maxTokens: 393_216, inputModalities: ['text', 'image'], reasoningEfforts: ['none','low','high','max'] },
   // The same pricing table's 功能 row marks 图像理解 as 不支持 for V4-Pro.
   'deepseek-v4-pro': { contextWindow: 1_048_576, maxTokens: 393_216, inputModalities: ['text'], reasoningEfforts: ['none','low','high','max'] },
+  'deepseek-v4.1-flash-1214': { contextWindow: 1_048_576, maxTokens: 393_216, inputModalities: ['text', 'image'], reasoningEfforts: ['low','medium','high','max'] },
   'deepseek-v4.1-flash': { contextWindow: 1_048_576, maxTokens: 393_216, inputModalities: ['text', 'image'], reasoningEfforts: ['none','low','high','max'] },
   // The slow tier of the model above, so everything it inherits comes from the
   // same vendor table. DeepSeek documents neither the id nor its limits: the
@@ -325,7 +326,7 @@ export function canonicalEffort(model:string, effort:string|undefined): string|u
   if (effort===undefined) return undefined
   if (model.startsWith('deepseek-') && officialEffortsOf(model)) {
     if (effort==='minimal') return 'low'
-    if (effort==='medium'||effort==='xhigh') return 'high'
+    if (effort==='xhigh' || (effort==='medium' && !officialEffortsOf(model)?.includes('medium'))) return 'high'
     if (effort==='ultra') return 'max'
   }
   if (binaryThinkingModel(model)) return effort==='none'?'none':'high'

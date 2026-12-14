@@ -1,6 +1,6 @@
 {
   "name": "dsh-opendesign-go",
-  "version": "0.1.43",
+  "version": "0.1.44",
   "format": "esm",
   "entry": "src/index.ts"
 }
