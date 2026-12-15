@@ -20,6 +20,18 @@
       },
       "versions": [
         {
+          "version": "0.1.44",
+          "publishTimestamp": 1797294236,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/code-new-bie/dsh-opendesign-go.git",
+            "commit": "cf3c6b2bf2bb09a72e651180168f84b1130bf5c2"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.5"
+          }
+        },
+        {
           "version": "0.1.43",
           "publishTimestamp": 1796966399,
           "source": {
