@@ -22,6 +22,8 @@ export interface RouteDiagnostics {
     readonly lastError?: string;
     /** How many models the adapter advertises. */
     readonly modelCount: number;
+    /** Protocol and endpoint read back from DSH settings; not an inference result. */
+    readonly appliedConnection?: string;
     /**
      * Whether the host's attachment store was visible when this snapshot was taken.
      *

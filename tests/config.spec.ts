@@ -44,6 +44,7 @@ function liveConfigOf(values: OpenDesignConfig): LiveConfig {
     catalogJson: { get: () => values.catalogJson },
     baseURL: { get: () => values.baseURL },
     protocol: { get: () => values.protocol },
+    protocolBaseURLsJson: {get:()=>values.protocolBaseURLsJson??''},
     requestTimeoutMs: { get: () => values.requestTimeoutMs },
     streamIdleTimeoutMs: { get: () => values.streamIdleTimeoutMs },
   }
@@ -76,6 +77,7 @@ const DEFAULTS: OpenDesignConfig = {
   enabledModels: [],
   baseURL: DEFAULT_BASE_URL,
   protocol: DEFAULT_PROTOCOL,
+  protocolBaseURLsJson: '',
   requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
   streamIdleTimeoutMs: DEFAULT_STREAM_IDLE_TIMEOUT_MS,
 }

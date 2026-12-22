@@ -27,30 +27,40 @@ const equal = (a:unknown,b:unknown):boolean => JSON.stringify(canonical(a))===JS
  * runtime credential, workspace header and model membership are subscription-owned.
  * New models get the discovered defaults; existing user edits stay in the native row.
  */
-export function mergeNativeProfile(previous:Row|undefined, desired:NativeProviderProfile): Row {
+export function mergeNativeProfile(previous:Row|undefined, profile:NativeProviderProfile): Row {
+  const {connectionManaged, ...desired}=profile
   if (previous===undefined) return {...desired}
-  const sameAccount=previous.apiKeyEnv===desired.apiKeyEnv && previous.baseURL===desired.baseURL
+  const endpointChanged=previous.baseURL!==desired.baseURL
+  const sameAccount=previous.apiKeyEnv===desired.apiKeyEnv && (!endpointChanged||connectionManaged===true)
     && record(previous.headers)?.['x-vela-workspace-id']===desired.headers?.['x-vela-workspace-id']
   if (!sameAccount) return {...desired}
+  const changed=connectionManaged===true && (previous.api!==desired.api||endpointChanged)
   const rows=Array.isArray(previous.models)?previous.models.map(record).filter((r):r is Row=>r!==undefined):[]
   const ids=new Set(desired.models.map(m=>m.id))
   const modelOverrides=record(previous.modelOverrides)
-  const headers={...record(previous.headers)}
+  // Protocol-specific knobs cannot carry over to another wire format or endpoint.
+  const preserve=(row:Row|undefined):Row=>{
+    if(!row||!changed)return row??{}
+    const {compat:_compat,reasoningEfforts:_efforts,headers:_headers,...rest}=row
+    return rest
+  }
+  const headers=changed?{}:{...record(previous.headers)}
   delete headers['x-vela-workspace-id']
   Object.assign(headers,desired.headers)
-  const result:Row={...previous,...desired,api:previous.api??desired.api,
+  const result:Row={...preserve(previous),...desired,api:connectionManaged?desired.api:previous.api??desired.api,
     models:desired.models.map(model=>{
       const prior=rows.find(r=>r.id===model.id)
-      return {...model,...prior,id:model.id,name:model.name}
+      return {...model,...preserve(prior),id:model.id,name:model.name}
     }),
     headers,
   }
-  // Native protocol changes and compatible user knobs belong to DSH.
-  if(previous.api!==undefined&&previous.api!==desired.api){
-    if(previous.compat===undefined) delete result.compat
-    else result.compat=previous.compat
-  }else if(previous.compat!==undefined) result.compat={...desired.compat,...record(previous.compat)}
-  if (modelOverrides!==undefined) result.modelOverrides=Object.fromEntries(Object.entries(modelOverrides).filter(([id])=>ids.has(id)))
+  if(!changed){
+    if(previous.api!==undefined&&previous.api!==desired.api){
+      if(previous.compat===undefined) delete result.compat
+      else result.compat=previous.compat
+    }else if(previous.compat!==undefined) result.compat={...desired.compat,...record(previous.compat)}
+  }
+  if (modelOverrides!==undefined) result.modelOverrides=Object.fromEntries(Object.entries(modelOverrides).filter(([id])=>ids.has(id)).map(([id,value])=>[id,preserve(record(value))]))
   if (!Object.keys(headers).length) delete result.headers
   return result
 }
@@ -59,7 +69,7 @@ export function mergeNativeProfile(previous:Row|undefined, desired:NativeProvide
  * The host validates and hot-applies the change. The inherited layer is not ours.
  */
 export async function syncNativeSettings(settings:NativeSettings, directory:readonly NativeDirectoryEntry[],
-  desired:NativeProviderProfile|undefined, current:()=>boolean):Promise<void> {
+  desired:NativeProviderProfile|undefined, current:()=>boolean):Promise<string|undefined> {
   if (!current()) return
   if (settings.writable!==true) throw new Error('DSH 原生模型配置不可写')
   const rows=settings.describe()
@@ -77,6 +87,10 @@ export async function syncNativeSettings(settings:NativeSettings, directory:read
     return
   }
   const next=mergeNativeProfile(existing,desired)
-  if (equal(existing,next)||!current()) return
-  await settings.mutate(row.ns,[{op:'set',path,value:next}],row.revision)
+  if (!current()) return
+  if (!equal(existing,next)) await settings.mutate(row.ns,[{op:'set',path,value:next}],row.revision)
+  if(!current()||!desired.connectionManaged)return
+  const observed=settings.describe().find(r=>r.ns===row.ns)
+  const configured=providerOf(observed?.user)??providerOf(observed?.value)
+  if(configured?.api===desired.api&&configured?.baseURL===desired.baseURL)return JSON.stringify([desired.api,desired.baseURL])
 }

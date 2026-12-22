@@ -3,7 +3,10 @@ import { useMemo, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { catalogForConfig, catalogRowsOf, parseCatalog } from '../catalog.ts'
-import type { OpenDesignConfig } from '../config-contract.ts'
+import { PROTOCOL_IDS, PROTOCOL_LABELS } from '../config-contract.ts'
+import type { OpenDesignConfig, ProtocolId } from '../config-contract.ts'
+import { connectionBaseURL, endpointChoices, defaultConnectionBaseURL, connectionFor, NATIVE_PROTOCOL, assertConnectionOrigin } from '../connection-profile.ts'
+import type { ProtocolEndpoints } from '../connection-profile.ts'
 import {
   MODEL_DEFAULTS,
   parseModelParams,
@@ -12,6 +15,7 @@ import { MODEL_CREDITS_URL, PLAN_CATALOG_DATE, subscriptionModelOf } from '../su
 import { eligibleNativeModels, nativeDirectoryModels, selectedNativeModels, manualModelIds, toggleNativeModel } from '../provider-profile.ts'
 import { permitsModel, strictEntitlements } from '../entitlement.ts'
 import { browserAccount } from '../browser-account.ts'
+import { parseRouteDiagnostics } from '../diagnostics.ts'
 import { coverageOf } from '../model-coverage.ts'
 import { Button, Card, Field, Input, Switch, cx } from './ui/primitives.tsx'
 import styles from './ModelsCard.module.css'
@@ -21,6 +25,47 @@ function tokens(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`
   if (value >= 1_000) return `${Math.round(value / 1_000)}k`
   return String(value)
+}
+
+/** One connection for the full provider; saving is an explicit credential routing choice. */
+function ConnectionCard({form,config,editable}: {
+  form:ConfigForm<OpenDesignConfig>,config:OpenDesignConfig|undefined,editable:boolean
+}):ReactElement {
+  const [protocol,setProtocol]=useState<ProtocolId>(config?.protocol??'chat')
+  const [urls,setURLs]=useState<ProtocolEndpoints>(()=>{try{return endpointChoices(config)}catch{return {}}})
+  const [saving,setSaving]=useState(false)
+  const [error,setError]=useState('')
+  const [notice,setNotice]=useState('')
+  let synced=false
+  try{synced=!!config?.protocolBaseURLsJson&&parseRouteDiagnostics(config.diagnosticsJson)?.appliedConnection===JSON.stringify([NATIVE_PROTOCOL[config.protocol],connectionFor(config)])}catch{/* Invalid stored configuration can be repaired here. */}
+  const save=():void=>{
+    if(!config)return
+    setError('');setNotice('')
+    let endpoints:ProtocolEndpoints
+    try{
+      endpoints=Object.fromEntries(PROTOCOL_IDS.map(id=>[id,connectionBaseURL(urls[id]??defaultConnectionBaseURL(id))]))
+      assertConnectionOrigin(endpoints[protocol]!,browserAccount(config))
+    }catch(reason){setError(String(reason));return}
+    setSaving(true)
+    void form.mutate([
+      {op:'set',path:['protocol'],value:protocol},
+      {op:'set',path:['protocolBaseURLsJson'],value:JSON.stringify(endpoints)},
+    ]).then(ok=>{
+      if(ok===false)setError('宿主拒绝保存连接配置')
+      else setNotice('连接配置已保存；DSH 将自动同步')
+    }).catch(reason=>setError(String(reason))).finally(()=>setSaving(false))
+  }
+  return <Card title="连接协议" description="整个 OpenDesign Go 厂商统一使用一种协议；模型目录和套餐权益不随推理地址切换。">
+    {!config?.protocolBaseURLsJson&&<p className={styles.hint}>当前沿用 DSH 原生配置；选择协议并保存后，由插件同步连接。</p>}
+    {config?.protocolBaseURLsJson&&<p className={styles.hint}>{synced?'已同步至 DSH 设置':'等待 DSH 同步；请在概览查看同步状态'}</p>}
+    <div className={styles.editorFoot} role="radiogroup" aria-label="连接协议">
+      {PROTOCOL_IDS.map(id=><label key={id}><input type="radio" name="opendesign-protocol" checked={protocol===id} disabled={!editable||saving} onChange={()=>setProtocol(id)} /> {PROTOCOL_LABELS[id]}</label>)}
+    </div>
+    <Field label="Base URL"><Input value={urls[protocol]??defaultConnectionBaseURL(protocol)} onChange={value=>setURLs(old=>({...old,[protocol]:value}))} /></Field>
+    <p className={styles.hint}>每种协议的地址分别保存。浏览器授权仅支持官方域名；手动 API Key 可配置其他可信地址，凭据将用于该地址的推理请求。</p>
+    <div className={styles.editorFoot}><Button variant="primary" disabled={!editable||saving} onClick={save}>{saving?'保存中…':'保存并同步'}</Button><Button disabled={!editable||saving} onClick={()=>setURLs(old=>({...old,[protocol]:defaultConnectionBaseURL(protocol)}))}>恢复默认地址</Button></div>
+    {error&&<p className={styles.error}>{error}</p>}{notice&&<p className={styles.notice}>{notice}</p>}
+  </Card>
 }
 
 /**
@@ -98,12 +143,14 @@ export function ModelsCard({ form, config, editable }: {
   }
 
   return (
+    <>
+    <ConnectionCard key={JSON.stringify([config?.protocol,config?.protocolBaseURLsJson,config?.baseURL])} form={form} config={config} editable={editable} />
     <Card
       title="订阅模型"
       actions={<><span className={styles.cap}>{rows.length} 个</span><Button disabled={!editable} onClick={refresh}>{livePolicy?'同步模型':'刷新模型'}</Button></>}
       description={catalog === undefined ? (mismatched ? '账号已切换，请刷新目录。' : '尚未获取模型目录。') : catalog.error ?? '增量同步目录与到期权益；全量核验请使用刷新权益。模型参数由 DSH 管理。'}
     >
-      {Object.values(overrides).some(row=>row.protocol!==undefined)&&<div className={styles.editorFoot}><span className={styles.hint}>旧版本逐模型协议可能与原生单厂商协议冲突。</span><Button disabled={!editable} onClick={clearLegacyProtocols}>清除旧逐模型协议</Button></div>}
+      {!config?.protocolBaseURLsJson&&Object.values(overrides).some(row=>row.protocol!==undefined)&&<div className={styles.editorFoot}><span className={styles.hint}>旧版本逐模型协议可能与原生单厂商协议冲突。</span><Button disabled={!editable} onClick={clearLegacyProtocols}>清除旧逐模型协议</Button></div>}
       {strictMode&&<p className={styles.hint}>默认启用套餐内模型。可手动启用非覆盖或待核实的文本模型，调用可能消耗钱包余额或被服务端拒绝。</p>}
       <p className={styles.hint}>倍率仅适用于 Coding Plan 额度，实际扣费以账户为准。<a href={MODEL_CREDITS_URL} target="_blank" rel="noreferrer noopener">官方倍率说明</a>（核对于 {PLAN_CATALOG_DATE}）</p>
       <div className={styles.searchRow}>
@@ -159,5 +206,6 @@ export function ModelsCard({ form, config, editable }: {
       {error !== undefined && <p className={styles.error}>{error}</p>}
       {notice !== undefined && <p className={styles.notice}>{notice}</p>}
     </Card>
+    </>
   )
 }

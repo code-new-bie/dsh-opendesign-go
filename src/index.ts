@@ -580,6 +580,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   let routeCheck = 0
   let registeredModelCount = 0
   let registered = false
+  let appliedConnection: string | undefined
   let activeCredential: { scope: string, ref: string, binding?: string } | undefined
   let pendingCatalog = true
   let lastScope = catalogScope(current())
@@ -602,13 +603,15 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     writing = true
     lastAttempt = Date.now()
     void (async () => {
-      await syncNativeSettings(settings,ctx.llm.listConfigurableProviders(),profile,valid)
+      const observedConnection=await syncNativeSettings(settings,ctx.llm.listConfigurableProviders(),profile,valid)
       if (!valid()) return
+      appliedConnection=observedConnection
       registered = profile !== undefined && ctx.llm.listProviders().some(p=>p.id===PROVIDER_ID)
       registeredModelCount = registered ? (await ctx.llm.listModels(PROVIDER_ID)).length : 0
       if (valid()) publishDiagnostics(activeCredential!==undefined,current().apiKeyEnv,desiredError??(profile!==undefined&&!registered?'等待 DSH 原生厂商热更新':undefined))
     })().catch(async(error:unknown)=>{
       if (!valid()) return
+      appliedConnection=undefined
       registered=ctx.llm.listProviders().some(p=>p.id===PROVIDER_ID)
       if(!registered)registeredModelCount=0
       else try {registeredModelCount=(await ctx.llm.listModels(PROVIDER_ID)).length} catch {/* Keep last observed count. */}
@@ -688,6 +691,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
         triedRef,
         ...(lastError === undefined ? {} : { lastError }),
         modelCount: registeredModelCount,
+        ...(appliedConnection===undefined?{}:{appliedConnection}),
         asOf: new Date().toISOString(),
       }
       const { asOf: _asOf, ...facts } = payload

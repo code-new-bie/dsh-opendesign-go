@@ -16,8 +16,8 @@
 import { useId, useMemo, useState, useEffect, useSyncExternalStore } from 'react'
 import type { ReactElement } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { PROFILE_ENTRY_ID, PLUGIN_VERSION, PROTOCOL_IDS, PROTOCOL_LABELS } from '../config-contract.ts'
-import type { OpenDesignConfig, ProtocolId } from '../config-contract.ts'
+import { PROFILE_ENTRY_ID, PLUGIN_VERSION, PROTOCOL_IDS } from '../config-contract.ts'
+import type { OpenDesignConfig } from '../config-contract.ts'
 import type { UsageSnapshot } from '../usage-contract.ts'
 import { usageForConfig } from '../usage-contract.ts'
 import { parseRouteDiagnostics } from '../diagnostics.ts'
@@ -142,20 +142,6 @@ export function OpenDesignSection({
     void form.set('enabled', next).catch((error: unknown) => {
       // The store owns the message; keep the page responsive and honest.
       console.error('llm-opendesign-go: could not save the enable switch', error)
-    })
-  }
-
-  /**
-   * Switch this route's inference surface.
-   *
-   * Written through the same form as every other field, so the Host validates
-   * it; a refused write is logged rather than silently reverted, because the
-   * switch would otherwise snap back with no explanation.
-   * @param next - the surface the user picked.
-   */
-  const pickProtocol = (next: ProtocolId): void => {
-    void form.set('protocol', next).catch((error: unknown) => {
-      console.error('llm-opendesign-go: could not save the protocol choice', error)
     })
   }
 
@@ -291,23 +277,6 @@ export function OpenDesignSection({
             onChange={(next) => { void form.set('composerUsage', next) }}
           />
         </Row>
-        {!routeState?.registered && <Row
-          label="首次注入协议"
-          hint="首次注入时采用此协议；已有厂商的实际协议和通用参数请在 DSH 设置 → 模型中编辑。"
-        >
-          <div className={styles.protocolPicker}>
-            {PROTOCOL_IDS.map((id) => (
-              <Button
-                key={id}
-                variant={(value?.protocol ?? 'chat') === id ? 'primary' : 'ghost'}
-                disabled={!editable}
-                onClick={() => { pickProtocol(id) }}
-              >
-                {PROTOCOL_LABELS[id]}
-              </Button>
-            ))}
-          </div>
-        </Row>}
       </Card>
 
 

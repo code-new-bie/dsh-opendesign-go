@@ -16,7 +16,7 @@ export declare const DISPLAY_NAME = "OpenDesign Go";
  * a single file with no reliable path back to its own package, and the update
  * check needs a value it can compare without filesystem access.
  */
-export declare const PLUGIN_VERSION = "0.1.44";
+export declare const PLUGIN_VERSION = "0.1.45";
 /** Settings namespace this plugin installs and the Web page edits. */
 export declare const SETTINGS_NAMESPACE = "llm-opendesign-go";
 /**
@@ -240,6 +240,8 @@ export interface OpenDesignConfig {
      * something an update performs on the user's behalf.
      */
     readonly protocol: ProtocolId;
+    /** Nonempty after an explicit connection choice in the plugin. */
+    readonly protocolBaseURLsJson?: string;
     /** Inference base URL without a trailing slash. */
     readonly baseURL: string;
     /** Deadline for one dispatch, spanning discovery through streaming. */

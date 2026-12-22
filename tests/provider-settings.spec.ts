@@ -28,3 +28,19 @@ describe('native settings writes',()=>{
   expect(mutate).not.toHaveBeenCalled()
  })
 })
+
+it('switches the existing managed provider and removes old protocol fields without losing model tuning',()=>{
+  const previous={...p,headers:{'x-vela-workspace-id':'w','authorization':'old'},compat:{forceAdaptiveThinking:true},
+    models:[{id:'m',name:'M',maxTokens:1234,contextWindow:20000,compat:{forceAdaptiveThinking:true},reasoningEfforts:{off:null}}],
+    modelOverrides:{m:{maxTokens:2222,compat:{forceAdaptiveThinking:true}},old:{maxTokens:22}}}
+  const desired={...p,headers:{'x-vela-workspace-id':'w'},api:'openai-responses',baseURL:'https://other.example.test/v1',connectionManaged:true as const,
+    models:[{id:'m',name:'M',maxTokens:4096,reasoningEfforts:{off:'none'}}]}
+  const next=mergeNativeProfile(previous,desired)
+  expect(next).toMatchObject({api:desired.api,baseURL:desired.baseURL,models:[{id:'m',maxTokens:1234,contextWindow:20000,reasoningEfforts:{off:'none'}}],modelOverrides:{m:{maxTokens:2222}},headers:{'x-vela-workspace-id':'w'}})
+  expect(next).not.toHaveProperty('connectionManaged')
+  expect(next).not.toHaveProperty('compat')
+  expect(next).not.toHaveProperty('headers.authorization')
+  expect(next).not.toHaveProperty('models.0.compat')
+  expect(next).not.toHaveProperty('modelOverrides.m.compat')
+  expect(mergeNativeProfile(next,desired)).toEqual(next)
+})

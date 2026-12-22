@@ -121,3 +121,12 @@ it('shows non-covered and unknown browser models with off, usable switches',()=>
   expect(switches.filter(s=>s.includes('aria-checked="false"')&&!s.includes('disabled'))).toHaveLength(2)
   expect(switches.filter(s=>s.includes('disabled'))).toHaveLength(1)
 })
+
+it('renders one provider-level protocol selector and the configured endpoint',()=>{
+  const html=render({...catalog(['deepseek-v4.1-flash']),protocol:'anthropic',protocolBaseURLsJson:JSON.stringify({anthropic:'https://amr-link.open-design.ai'})})
+  expect(html.match(/type="radio"/g)).toHaveLength(3)
+  expect(html).toContain('连接协议')
+  expect(html).toContain('https://amr-link.open-design.ai')
+  expect(html).toContain('保存并同步')
+  expect(html).toContain('等待 DSH 同步')
+})

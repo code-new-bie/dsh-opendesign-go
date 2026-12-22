@@ -16,6 +16,7 @@ export interface NativeProviderProfile {
     api: string;
     models: NativeModelProfile[];
     headers?: Record<string, string>;
+    connectionManaged?: true;
     compat?: {
         maxTokensField: 'max_tokens';
     };

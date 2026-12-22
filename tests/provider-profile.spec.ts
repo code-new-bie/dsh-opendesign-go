@@ -106,3 +106,14 @@ it('does not unregister previous defaults when a billing cache expires between r
   const next={...c,catalogJson:JSON.stringify({...raw,coverage})}
   expect(nativeProfileOf(next,'runtime','grant-a')?.models.map(row=>row.id)).toEqual(['deepseek-v4.1-flash'])
 })
+
+it('explicit connection selection overrides legacy per-model protocols without changing directory or membership',()=>{
+  const base=configured({modelParams:{'glm-5.4':{protocol:'responses',maxTokens:1234}}})
+  const c={...base,protocol:'anthropic' as const,protocolBaseURLsJson:JSON.stringify({anthropic:'https://messages.example.test'})}
+  const profile=nativeProfileOf(c,'KEY')!
+  expect(catalogScope(c)).toBe(catalogScope(base))
+  expect(profile).toMatchObject({connectionManaged:true,api:'anthropic-messages',baseURL:'https://messages.example.test'})
+  expect(profile.models.map(m=>m.id)).toEqual(['deepseek-v4.1-flash','glm-5.4'])
+  expect(profile.models[1]?.maxTokens).toBe(1234)
+  expect(profile.models[0]?.reasoningEfforts).toMatchObject({off:null})
+})

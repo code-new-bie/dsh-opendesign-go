@@ -28,9 +28,9 @@ export interface NativeDirectoryEntry {
  * runtime credential, workspace header and model membership are subscription-owned.
  * New models get the discovered defaults; existing user edits stay in the native row.
  */
-export declare function mergeNativeProfile(previous: Row | undefined, desired: NativeProviderProfile): Row;
+export declare function mergeNativeProfile(previous: Row | undefined, profile: NativeProviderProfile): Row;
 /** Compare-and-set one reserved provider path, never the entire providers dictionary.
  * The host validates and hot-applies the change. The inherited layer is not ours.
  */
-export declare function syncNativeSettings(settings: NativeSettings, directory: readonly NativeDirectoryEntry[], desired: NativeProviderProfile | undefined, current: () => boolean): Promise<void>;
+export declare function syncNativeSettings(settings: NativeSettings, directory: readonly NativeDirectoryEntry[], desired: NativeProviderProfile | undefined, current: () => boolean): Promise<string | undefined>;
 export {};

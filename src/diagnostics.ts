@@ -23,6 +23,8 @@ export interface RouteDiagnostics {
   readonly lastError?: string
   /** How many models the adapter advertises. */
   readonly modelCount: number
+  /** Protocol and endpoint read back from DSH settings; not an inference result. */
+  readonly appliedConnection?: string
   /**
    * Whether the host's attachment store was visible when this snapshot was taken.
    *
@@ -62,6 +64,7 @@ export function parseRouteDiagnostics(raw: string | undefined): RouteDiagnostics
     credentialResolved: row.credentialResolved,
     triedRef: row.triedRef,
     ...(typeof row.lastError === 'string' ? { lastError: row.lastError } : {}),
+    ...(typeof row.appliedConnection==='string'?{appliedConnection:row.appliedConnection}:{}),
     modelCount: typeof row.modelCount === 'number' ? row.modelCount : 0,
     ...(typeof row.attachmentsMounted === 'boolean' ? { attachmentsMounted: row.attachmentsMounted } : {}),
     asOf: typeof row.asOf === 'string' ? row.asOf : '',

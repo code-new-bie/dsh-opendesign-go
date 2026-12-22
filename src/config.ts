@@ -96,6 +96,7 @@ export const PlainConfig: z<OpenDesignConfig> = z.object({
   updateJson: z.string().default(''),
   catalogJson: z.string().default(''),
   protocol: ProtocolSchema,
+  protocolBaseURLsJson: z.string().default(''),
   baseURL: z.string().default(DEFAULT_BASE_URL),
   requestTimeoutMs: z.number().default(DEFAULT_REQUEST_TIMEOUT_MS),
   streamIdleTimeoutMs: z.number().default(DEFAULT_STREAM_IDLE_TIMEOUT_MS),
@@ -138,6 +139,7 @@ export const Config = z.object({
   updateJson: z.string().default('').volatile(),
   catalogJson: z.string().default('').volatile(),
   protocol: ProtocolSchema.volatile(),
+  protocolBaseURLsJson: z.string().default('').volatile(),
   baseURL: z.string().default(DEFAULT_BASE_URL).volatile(),
   requestTimeoutMs: z.number().default(DEFAULT_REQUEST_TIMEOUT_MS).volatile(),
   streamIdleTimeoutMs: z.number().default(DEFAULT_STREAM_IDLE_TIMEOUT_MS).volatile(),
@@ -195,6 +197,7 @@ export interface LiveConfig {
   readonly catalogJson: { get(): string }
   /** Inference surface: `chat` or `responses`. */
   readonly protocol: { get(): ProtocolId }
+  readonly protocolBaseURLsJson?: { get(): string }
   /** Inference base URL, stored as configured. */
   readonly baseURL: { get(): string }
   /** Deadline for one dispatch. */
@@ -235,6 +238,7 @@ export function readConfig(config: LiveConfig): OpenDesignConfig {
     enabledModels: parseEnabledModels(config.enabledModelsJson.get()),
     modelParams: parseModelParams(config.modelParamsJson.get()),
     protocol: config.protocol.get(),
+    protocolBaseURLsJson: config.protocolBaseURLsJson?.get() ?? '',
     baseURL: migrateGatewayBaseURL(config.baseURL.get()),
     requestTimeoutMs: config.requestTimeoutMs.get(),
     streamIdleTimeoutMs: config.streamIdleTimeoutMs.get(),

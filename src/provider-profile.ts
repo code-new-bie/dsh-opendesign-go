@@ -8,8 +8,9 @@ import type { CoverageSnapshot } from './model-coverage.ts'
 import type { CatalogSnapshot } from './catalog.ts'
 import { permitsModel } from './entitlement.ts'
 import { MODEL_DEFAULTS, officialEffortsOf, parseEnabledModels, parseModelParams, protocolForModel } from './model-params.ts'
+import { connectionFor, NATIVE_PROTOCOL, assertConnectionOrigin } from './connection-profile.ts'
 import { DISPLAY_NAME } from './config-contract.ts'
-import type { OpenDesignConfig, ProtocolId } from './config-contract.ts'
+import type { OpenDesignConfig } from './config-contract.ts'
 
 export interface NativeModelProfile {
   id: string
@@ -26,12 +27,9 @@ export interface NativeProviderProfile {
   api: string
   models: NativeModelProfile[]
   headers?: Record<string, string>
+  connectionManaged?: true
   compat?: { maxTokensField: 'max_tokens' }
 }
-const PROTOCOL: Record<ProtocolId, string> = {
-  chat: 'openai-completions', responses: 'openai-responses', anthropic: 'anthropic-messages',
-}
-
 /** Only current, successfully discovered text models can enter a native provider. */
 export function nativeDirectoryModels(config: OpenDesignConfig | undefined) {
   const catalog=catalogForConfig(config)
@@ -129,7 +127,8 @@ export function nativeProfileOf(config: OpenDesignConfig, ref: string, binding?:
   const overrides = config.modelParams ?? parseModelParams(config.modelParamsJson)
   const rows = selectedNativeModels(config)
   if (!rows.length) return undefined
-  const protocols = new Set(rows.map(row => protocolForModel(config.protocol,overrides[row.id],row.metadata)))
+  const managed = Boolean(config.protocolBaseURLsJson)
+  const protocols = new Set(rows.map(row => managed ? config.protocol : protocolForModel(config.protocol,overrides[row.id],row.metadata)))
   if (protocols.size !== 1) throw new Error('当前模型使用不同的协议；DSH 原生厂商仅支持同一显式协议，请统一协议后同步')
   const protocol = [...protocols][0]!
   const models: NativeModelProfile[] = rows.map(row => {
@@ -150,8 +149,11 @@ export function nativeProfileOf(config: OpenDesignConfig, ref: string, binding?:
       ...(reasoningEfforts === undefined ? {} : {reasoningEfforts}),
     }
   })
+  const baseURL=managed?connectionFor(config,protocol):config.baseURL
+  if(managed)assertConnectionOrigin(baseURL,browserAccount(config))
   const headers = deviceWorkspaceHeader(config)
-  return {displayName:DISPLAY_NAME,apiKeyEnv:ref,baseURL:config.baseURL,api:PROTOCOL[protocol],models,
+  return {displayName:DISPLAY_NAME,apiKeyEnv:ref,baseURL,api:NATIVE_PROTOCOL[protocol],models,
+    ...(managed?{connectionManaged:true as const}:{}),
     ...(Object.keys(headers).length ? {headers} : {}),
     ...(protocol==='chat'?{compat:{maxTokensField:'max_tokens'}}:{})}
 }

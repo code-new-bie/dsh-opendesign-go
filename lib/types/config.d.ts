@@ -137,6 +137,9 @@ export interface LiveConfig {
     readonly protocol: {
         get(): ProtocolId;
     };
+    readonly protocolBaseURLsJson?: {
+        get(): string;
+    };
     /** Inference base URL, stored as configured. */
     readonly baseURL: {
         get(): string;

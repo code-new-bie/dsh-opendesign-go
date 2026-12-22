@@ -34,6 +34,11 @@ const server = createServer(async (req,res) => {
     res.end(JSON.stringify({object:'list',data:selected.map(id=>({id,object:'model',owned_by:'probe'}))}))
     return
   }
+  if (req.method === 'POST' && ['/responses-route/v1/responses','/messages-route/v1/messages'].includes(req.url.split('?')[0])) {
+    let raw='';for await(const part of req)raw+=part
+    seen.push({url:req.url.split('?')[0],authorization:req.headers.authorization,apiKey:req.headers['x-api-key'],version:req.headers['anthropic-version'],body:JSON.parse(raw)})
+    res.writeHead(400,{'content-type':'application/json'}).end(JSON.stringify({error:{type:'invalid_request_error',message:'intentional route probe'}}));return
+  }
   if (req.method === 'POST' && req.url === '/v1/chat/completions') {
     let raw = ''
     for await (const part of req) raw += part
@@ -133,6 +138,30 @@ try {
   await mutate('opendesign-go',[{op:'set',path:['refreshNonce'],value:'models:'+Date.now()}])
   await new Promise(r=>setTimeout(r,5500))
   assert.equal(route()?.models?.[0]?.maxTokens,4096)
+  // Explicit protocol selection preserves the directory URL, credentials, model IDs and tuning.
+  const origin=baseURL.replace(/\/v1$/,'')
+  const protocolBaseURLsJson=JSON.stringify({chat:baseURL,responses:origin+'/responses-route/v1',anthropic:origin+'/messages-route'})
+  const beforeSwitch=directoryRequests
+  for(const [protocol,api,path] of [['responses','openai-responses','/responses-route/v1/responses'],['anthropic','anthropic-messages','/messages-route/v1/messages']]) {
+    await mutate('opendesign-go',[{op:'set',path:['protocol'],value:protocol},{op:'set',path:['protocolBaseURLsJson'],value:protocolBaseURLsJson}])
+    await waitFor(()=>route()?.api===api,'protocol was not applied: '+protocol)
+    assert.equal(route().baseURL,JSON.parse(protocolBaseURLsJson)[protocol])
+    assert.equal(route().models[0].maxTokens,4096)
+    assert.equal(route().compat?.maxTokensField,undefined)
+    assert.deepEqual((await ctx.llm.listModels(provider)).map(m=>m.id),[model,model1214])
+    let failure
+    try{for await(const _ of ctx.llm.stream({provider,model,maxTokens:32,messages:[{role:'user',content:[{type:'text',text:'hi'}]}]})){}}
+    catch(error){failure=error}
+    assert.equal(seen.at(-1).url,path,JSON.stringify(failure))
+    if(protocol==='responses')assert.equal(seen.at(-1).authorization,'Bearer '+key)
+    else {assert.equal(seen.at(-1).apiKey,key);assert(seen.at(-1).version)}
+  }
+  await mutate('opendesign-go',[{op:'set',path:['protocol'],value:'chat'}])
+  await waitFor(()=>route()?.api==='openai-completions','chat protocol was not restored')
+  assert.equal(route().baseURL,baseURL)
+  assert.equal(route().models[0].maxTokens,4096)
+  assert.equal(route().compat?.maxTokensField,'max_tokens')
+  assert.equal(directoryRequests,beforeSwitch)
   directoryFailure=true
   const beforeFailure=directoryRequests
   await mutate('opendesign-go',[{op:'set',path:['refreshNonce'],value:'models:'+Date.now()}])
