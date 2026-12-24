@@ -151,3 +151,12 @@ describe('observed OpenDesign directory schema', () => {
     await expect(readGatewayModels(BASE, 'key', respondWith({ data: [{ id: 'disabled', enabled: false }] }))).resolves.toEqual({ ok: true, entries: [] })
   })
 })
+
+
+it('reads max_completion_tokens when no output budget is declared without overriding the existing budget',async()=>{
+  const entries=await fetchGatewayModels(BASE,'key',respondWith({data:[
+    {id:'kimi-k3.2-flash',max_completion_tokens:32000},
+    {id:'other',max_completion_tokens:128000,metadata:{output_budget:32000}},
+  ]}))
+  expect(entries?.map(entry=>entry.metadata?.maxTokens)).toEqual([32000,32000])
+})

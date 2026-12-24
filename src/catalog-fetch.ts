@@ -98,7 +98,7 @@ function entriesOf(body: unknown): GatewayModelEntry[] | undefined {
       cost: meta.cost,
       capability: meta.capability,
       isDefault: record.default,
-      maxTokens: record.max_output_tokens ?? meta.max_output_tokens ?? meta.output_budget,
+      maxTokens: record.max_output_tokens ?? meta.max_output_tokens ?? meta.output_budget ?? record.max_completion_tokens,
       inputModalities: record.input_modalities ?? architecture.input_modalities ?? meta.input_modalities,
       reasoningEfforts: record.reasoning_efforts ?? meta.reasoning_efforts,
       preferredProtocol: record.preferred_protocol ?? meta.preferred_protocol,

@@ -1,6 +1,7 @@
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol';
 import type { BrowserPublicStatus } from './browser-login-contract.ts';
 export type BrowserLoginRemote = {
+    syncRuntime(): Promise<RemoteResult<boolean>>;
     startLogin(): Promise<RemoteResult<BrowserPublicStatus>>;
     loginStatus(): Promise<RemoteResult<BrowserPublicStatus>>;
     cancelLogin(): Promise<RemoteResult<BrowserPublicStatus>>;

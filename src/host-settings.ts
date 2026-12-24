@@ -143,7 +143,7 @@ export function installHostSettings(ctx: Context): void {
  * @param ctx - host context that may carry a settings service.
  * @returns a writer for a named field, or undefined when this host cannot write.
  */
-export function fieldWriterOf(ctx: Context): ((field: string, json: string) => Promise<boolean>) | undefined {
+export function fieldWriterOf(ctx: Context, onError?:(error:unknown)=>void): ((field: string, json: string) => Promise<boolean>) | undefined {
   /** Resolve the settings service at write time, not at capture time. */
   const settingsOf = (): ProfileSettings | undefined => {
     const settings = mountedSettings.get(ctx) ?? ctx.get('settings') as ProfileSettings | undefined
@@ -216,6 +216,7 @@ export function fieldWriterOf(ctx: Context): ((field: string, json: string) => P
         written.set(field, json)
         return true
       } catch (error) {
+        onError?.(error)
         const code = errorCodeOf(error)
         if (code === 'SETTINGS_CONFLICT') {
           // The page edited this entry after the value was read. Retrying once

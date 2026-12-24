@@ -65,6 +65,31 @@ export function apply(ctx: ClientContext): void {
   // registered only once the transport exists.
   ctx.inject(['configForms'], (ready) => {
     const form = ready.configForms.get<OpenDesignConfig>(PROFILE_ENTRY_ID)
+    // A direct RPC runs outside settings/HMR transactions. Pulse on edits,
+    // mount and once per minute while the client is connected, for hot-load recovery.
+    ready.effect(()=>{
+      let previous='',busy=false,pending=false,disposed=false
+      const pulse=():void=>{
+        if(disposed)return
+        if(busy){pending=true;return}
+        busy=true
+        void browserLogin.syncRuntime().catch(()=>false).finally(()=>{
+          busy=false
+          if(pending){pending=false;pulse()}
+        })
+      }
+      const changed=():void=>{
+        const c=form.getSnapshot().value
+        if(!c)return
+        const fingerprint=JSON.stringify([c.enabled,c.apiKeyEnv,c.accounts,c.autoSwitch,c.workspaceId,c.baseURL,c.protocol,c.protocolBaseURLsJson,c.enabledModelsJson,c.manualEnabledModelsJson,c.modelParamsJson,c.verifiedModelsJson,c.refreshNonce,c.sessionRef,c.useVelaCredential])
+        if(fingerprint!==previous){previous=fingerprint;pulse()}
+      }
+      const off=form.subscribe(changed)
+      const timer=setInterval(pulse,60_000)
+      changed();if(!busy)pulse()
+      const startupRetry=setTimeout(pulse,5_000)
+      return ()=>{disposed=true;off();clearInterval(timer);clearTimeout(startupRetry)}
+    })
     const injected = (): OpenDesignSectionInjected => ({
       form,
       execute: commands.execute,

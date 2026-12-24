@@ -117,3 +117,13 @@ it('explicit connection selection overrides legacy per-model protocols without c
   expect(profile.models[1]?.maxTokens).toBe(1234)
   expect(profile.models[0]?.reasoningEfforts).toMatchObject({off:null})
 })
+
+
+it('uses the official Kimi K3.2 Flash effort and text modality, without inventing an output limit',()=>{
+  const c=configured({protocol:'anthropic',protocolBaseURLsJson:JSON.stringify({anthropic:'https://messages.example.test'})})
+  const raw={...JSON.parse(c.catalogJson),ids:['kimi-k3.2-flash'],imageIds:[]}
+  const model=nativeProfileOf({...c,catalogJson:JSON.stringify(raw)},'KEY')?.models[0]
+  expect(model).toEqual({id:'kimi-k3.2-flash',name:'Kimi K3.2 Flash',input:['text'],reasoningEfforts:{high:'high'}})
+  const directory={...raw,metadata:{'kimi-k3.2-flash':{contextWindow:1048000,maxTokens:32000,reasoningEfforts:['low','high']}}}
+  expect(nativeProfileOf({...c,catalogJson:JSON.stringify(directory)},'KEY')?.models[0]).toMatchObject({contextWindow:1048000,maxTokens:32000,reasoningEfforts:{low:'low',high:'high'}})
+})

@@ -9,8 +9,10 @@ declare module '@deepseek-ai/cordis' {
     }
 }
 export declare class BrowserLoginService extends TypertRemoteService {
+    private readonly pulse;
     private readonly manager;
-    constructor(ctx: Context, store: CredentialProvider, config: () => OpenDesignConfig);
+    constructor(ctx: Context, store: CredentialProvider, config: () => OpenDesignConfig, pulse?: () => void);
+    syncRuntime(): boolean;
     startLogin(): Promise<BrowserPublicStatus>;
     loginStatus(): Promise<BrowserPublicStatus>;
     cancelLogin(): Promise<BrowserPublicStatus>;

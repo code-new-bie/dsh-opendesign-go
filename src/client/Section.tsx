@@ -20,7 +20,7 @@ import { PROFILE_ENTRY_ID, PLUGIN_VERSION, PROTOCOL_IDS } from '../config-contra
 import type { OpenDesignConfig } from '../config-contract.ts'
 import type { UsageSnapshot } from '../usage-contract.ts'
 import { usageForConfig } from '../usage-contract.ts'
-import { parseRouteDiagnostics } from '../diagnostics.ts'
+import { parseRouteDiagnostics, safeModelIds, modelRefreshNonce } from '../diagnostics.ts'
 import { catalogForConfig } from '../catalog.ts'
 import { coverageOf } from '../model-coverage.ts'
 import { selectedNativeModels } from '../provider-profile.ts'
@@ -91,10 +91,15 @@ export function OpenDesignSection({
   const routeProblem = useMemo(() => explainRouteProblem(routeState), [routeState])
   const catalog=catalogForConfig(value)
   const directoryCount=catalog?.source==='gateway'?catalog.ids.length:undefined
-  const expectedCount=directoryCount===undefined?undefined:enabled?selectedNativeModels(value).length:0
+  const expectedRows=directoryCount===undefined?undefined:enabled?selectedNativeModels(value):[]
+  const expectedCount=expectedRows?.length
+  const expectedIds=safeModelIds(expectedRows?.map(row=>row.id))
+  const actualIds=routeState?.actualModelIds
+  const missingIds=expectedIds&&actualIds?expectedIds.filter(id=>!actualIds.includes(id)):undefined
+  const extraIds=expectedIds&&actualIds?actualIds.filter(id=>!expectedIds.includes(id)):undefined
   const modelCount=expectedCount===undefined?undefined:modelCountOf(routeState,expectedCount)
   const coveredCount=isBrowser&&catalog!==undefined?catalog.ids.filter(id=>coverageOf(catalog.coverage,id)==='included').length:undefined
-  const synchronized=routeState?.registered===true&&!routeState.lastError&&modelCount?.stale===false
+  const synchronized=routeState?.registered===true&&!routeState.lastError&&modelCount?.stale===false&&!missingIds?.length&&!extraIds?.length
 
   /**
    * Ask the host for a reading now.
@@ -285,7 +290,7 @@ export function OpenDesignSection({
         description="通用模型参数请在 DSH 设置 → 模型中编辑。"
         actions={<><Button disabled={!editable} onClick={()=>{void form.set('refreshNonce','models:'+Date.now()).then(ok=>{if(ok===false)setCopyNotice('宿主拒绝同步请求')}).catch(()=>setCopyNotice('同步请求失败，请重试'))}}>同步模型</Button><Button onClick={()=>{
           const catalog=catalogForConfig(value)
-          const diagnostic={version:PLUGIN_VERSION,bootstrapProtocol:value?.protocol,route:{registered:routeState?.registered,credentialResolved:routeState?.credentialResolved,expectedModelCount:expectedCount,actualModelCount:routeState?.modelCount,coveredCount,directoryCount},quota:{asOf:usage?.asOf,tier:usage?.tier,errorKind:usage?.errorKind,windows:usage?.windows.map(w=>({durationSeconds:w.durationSeconds,status:w.status})),walletAvailable:usage?.wallet!==undefined},coverage:{checkedAt:catalog?.coverage?.checkedAt,status:catalog?.coverage?.status,modelCount:catalog?.ids.length,failures:catalog?.coverage?.failures}}
+          const diagnostic={version:PLUGIN_VERSION,bootstrapProtocol:value?.protocol,route:{registered:routeState?.registered,credentialResolved:routeState?.credentialResolved,expectedModelCount:expectedCount,actualModelCount:routeState?.modelCount,expectedModelIds:expectedIds,desiredModelIds:routeState?.desiredModelIds,actualModelIds:actualIds,missingModelIds:missingIds,unexpectedModelIds:extraIds,diagnosticsAsOf:routeState?.asOf,requestedRefreshNonce:modelRefreshNonce(value?.refreshNonce),observedRefreshNonce:routeState?.observedRefreshNonce,hasError:!!routeState?.lastError,coveredCount,directoryCount},quota:{asOf:usage?.asOf,tier:usage?.tier,errorKind:usage?.errorKind,windows:usage?.windows.map(w=>({durationSeconds:w.durationSeconds,status:w.status})),walletAvailable:usage?.wallet!==undefined},coverage:{checkedAt:catalog?.coverage?.checkedAt,status:catalog?.coverage?.status,modelCount:catalog?.ids.length,failures:catalog?.coverage?.failures}}
           // Explicit allowlist: no raw config, authorization headers, keys, account identifiers or response values.
           void (async()=>{try{await navigator.clipboard.writeText(JSON.stringify(diagnostic,null,2));setCopyNotice('已复制脱敏诊断')}catch{setCopyNotice('复制失败，请检查剪贴板权限')}})()
         }}>复制诊断</Button></>}
@@ -301,6 +306,7 @@ export function OpenDesignSection({
         {!enabled?<p className={styles.routeLine}>{routeState?.registered?'正在移除原生厂商…':'插件已停用。'}</p>
           :routeState===undefined?<p className={styles.routeLine}>{staleRouteState?'账号或开关已变化，等待当前配置同步。':'正在等待宿主同步状态。'}</p>
           :routeState.lastError?<p className={styles.routeLine} role="status">{routeState.lastError}</p>
+          :missingIds?.length||extraIds?.length?<p className={styles.routeLine}>{missingIds?.length?'尚未注册：'+missingIds.join('、'):''}{missingIds?.length&&extraIds?.length?'；':''}{extraIds?.length?'宿主额外模型：'+extraIds.join('、'):''}。</p>
           :modelCount?.stale?<p className={styles.routeLine}>预计注入 {modelCount.count} 个，宿主已报告 {routeState.modelCount} 个，等待同步完成。</p>
           :synchronized?<p className={styles.routeLine}>已选模型与 DSH 原生厂商数量一致。</p>
           :<p className={styles.routeLine}>等待厂商配置同步或模型权益确认。</p>}

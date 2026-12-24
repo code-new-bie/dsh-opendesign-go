@@ -27,6 +27,7 @@ import { locateVela } from './vela-locate.ts'
 import { readVelaUsage } from './vela-billing.ts'
 import { readBrowserQuota } from './browser-quota.ts'
 import type { RouteDiagnostics } from './diagnostics.ts'
+import {safeModelIds,modelRefreshNonce} from './diagnostics.ts'
 import { nextRetries, readDue } from './quota-cadence.ts'
 import { homedir } from 'node:os'
 import { retainedReading, quotaScopeOf } from './usage-contract.ts'
@@ -42,6 +43,9 @@ const MAX_USAGE_RETRIES = 6
  * object — cheap, but not free on a host that stays open for days. One second
  * still reads as instant when a user flips a switch. */
 const FAST_WATCH_MS = 1_000
+// Directory and billing preflight have 15s and 60s deadlines. Recover if the
+// entire refresh (including credential resolution) outlives both.
+const CATALOG_STALL_MS = 90_000
 
 /** Steady-state quota read interval, in milliseconds.
  *
@@ -129,6 +133,14 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   installHostSettings(ctx)
   let browserStore: CredentialProvider | undefined
   let browserGeneration = 0
+  // A plugin hot-loaded inside DSH's HMR transaction can inherit its nested-write guard.
+  // Use ordinary client RPCs as a clean execution boundary, not private HMR fields.
+  let clientDriven=false
+  let pendingExternalRoute=false
+  const noteWriteError=(error:unknown):void=>{
+    if(error instanceof Error&&error.message.includes('HMR transactions cannot be nested'))clientDriven=true
+  }
+  const writer=()=>fieldWriterOf(ctx,noteWriteError)
 
   /**
    * Retries for the two cached fields that are written once per change.
@@ -224,7 +236,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       pendingUsage = undefined
       if (pending.source !== usageSource(current())) return
       const snapshot = pending.snapshot
-      const write = fieldWriterOf(ctx)
+      const write = writer()
       if (write === undefined) return
       // Refusals are left to the next poll: this field is republished by the
       // quota timer, so a missed write costs one interval rather than sticking.
@@ -358,6 +370,8 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   let liveCatalog: { scope: string, json: string } | undefined
   let coverageAbort: AbortController | undefined
   let catalogInFlight = false
+  let catalogStartedAt = 0
+  let wakeRoute: ((external?:boolean)=>void)|undefined
   let browserRetry = 0
   let nextBrowserRefreshAt = 0
   const scheduleBrowserRefresh = (state: 'complete' | 'partial' | 'invalid', snapshot?: CoverageSnapshot): void => {
@@ -381,7 +395,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     return { ...c, catalogJson: liveCatalog?.scope === catalogScope(c) ? liveCatalog.json : '{"source":"fallback","ids":[],"imageIds":[]}' }
   }
   const publishCatalog = async (ref: string, key: string, check: number, signal: AbortSignal, forceCoverage = false): Promise<void> => {
-    const write = fieldWriterOf(ctx)
+    const write = writer()
     const config = current()
     const baseURL = config.baseURL
     const scope = catalogScope(config)
@@ -505,7 +519,8 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   let retries = 0
   let nextQuotaRecovery = 0
   /** Read once, recording whether the result was usable. */
-  const tick = (force: boolean): void => {
+  const tick = (force: boolean, external=false): void => {
+    if(clientDriven&&!external)return
     const config = current()
     const key = quotaKey(config)
     const changed = key !== lastUsageKey || (config.refreshNonce !== lastQuotaNonce && quotaRequested(config.refreshNonce))
@@ -579,6 +594,9 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   let nativeSettings: NativeSettings | undefined
   let routeCheck = 0
   let registeredModelCount = 0
+  let actualModelIds:string[]|undefined
+  let observedDesiredModelIds:string[]|undefined
+  let observedRefreshNonce:string|undefined
   let registered = false
   let appliedConnection: string | undefined
   let activeCredential: { scope: string, ref: string, binding?: string } | undefined
@@ -599,6 +617,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     const settings = nativeSettings
     const generation = writeGeneration
     const profile = desiredProfile
+    const nonce=modelRefreshNonce(current().refreshNonce)
     const valid = (): boolean => !stopped && generation === writeGeneration
     writing = true
     lastAttempt = Date.now()
@@ -607,15 +626,22 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       if (!valid()) return
       appliedConnection=observedConnection
       registered = profile !== undefined && ctx.llm.listProviders().some(p=>p.id===PROVIDER_ID)
-      registeredModelCount = registered ? (await ctx.llm.listModels(PROVIDER_ID)).length : 0
+      const models=registered?await ctx.llm.listModels(PROVIDER_ID):[]
+      if(!valid())return
+      registeredModelCount=models.length
+      actualModelIds=safeModelIds(models.map(m=>m.id))
+      observedDesiredModelIds=safeModelIds(profile?.models.map(m=>m.id)??[])
+      observedRefreshNonce=nonce
       if (valid()) publishDiagnostics(activeCredential!==undefined,current().apiKeyEnv,desiredError??(profile!==undefined&&!registered?'等待 DSH 原生厂商热更新':undefined))
     })().catch(async(error:unknown)=>{
       if (!valid()) return
       appliedConnection=undefined
       registered=ctx.llm.listProviders().some(p=>p.id===PROVIDER_ID)
-      if(!registered)registeredModelCount=0
-      else try {registeredModelCount=(await ctx.llm.listModels(PROVIDER_ID)).length} catch {/* Keep last observed count. */}
+      if(!registered){registeredModelCount=0;actualModelIds=[]}
+      else try {const models=await ctx.llm.listModels(PROVIDER_ID);registeredModelCount=models.length;actualModelIds=safeModelIds(models.map(m=>m.id))} catch {/* Keep last observed count. */}
       if(!valid())return
+      observedDesiredModelIds=safeModelIds(profile?.models.map(m=>m.id)??[])
+      observedRefreshNonce=nonce
       // Settings conflicts are retried by the existing watcher; never overwrite
       // a concurrent native settings edit with an unconditional write.
       publishDiagnostics(activeCredential!==undefined,current().apiKeyEnv,error instanceof Error?error.message:'原生厂商配置同步失败')
@@ -632,7 +658,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       desiredError=error
       writeGeneration+=1
       reconcile()
-    } else if(Date.now()-lastAttempt>=5000) reconcile()
+    } else if(Date.now()-lastAttempt>=5000||modelRefreshNonce(current().refreshNonce)!==observedRefreshNonce) reconcile()
   }
   const withdraw = ():void => { requestProfile(undefined) }
   const announceModelChanges = (): void => {
@@ -681,7 +707,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
    * @param lastError - registration failure, when one occurred.
    */
   const publishDiagnostics = (configured: boolean, triedRef: string, lastError?: string): void => {
-    const write = fieldWriterOf(ctx)
+    const write = writer()
     if (write === undefined) return
     const snapshot = (): CacheSnapshot => {
       const payload: RouteDiagnostics = {
@@ -691,6 +717,9 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
         triedRef,
         ...(lastError === undefined ? {} : { lastError }),
         modelCount: registeredModelCount,
+        ...(actualModelIds===undefined?{}:{actualModelIds}),
+        ...(observedDesiredModelIds===undefined?{}:{desiredModelIds:observedDesiredModelIds}),
+        ...(observedRefreshNonce===undefined?{}:{observedRefreshNonce}),
         ...(appliedConnection===undefined?{}:{appliedConnection}),
         asOf: new Date().toISOString(),
       }
@@ -703,7 +732,10 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
   const syncRoute = (
     resolve: (ref: string) => Promise<string | undefined> = resolveApiKey,
     forceCoverage = false,
+    external = false,
   ): void => {
+    if(clientDriven&&!external){pendingExternalRoute=true;return}
+    pendingExternalRoute=false
     coverageAbort?.abort()
     const controller = new AbortController()
     coverageAbort = controller
@@ -721,6 +753,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     pendingCatalog=liveCatalog===undefined
     if (!config.enabled) { catalogInFlight=false; pendingCatalog=false; announceModelChanges(); return }
     catalogInFlight=true
+    catalogStartedAt=Date.now()
     if (browserAccount(config)) {
       if (forceCoverage) browserRetry = 0
       nextBrowserRefreshAt = Number.POSITIVE_INFINITY
@@ -771,7 +804,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
       if (browserAccount(config)) scheduleBrowserRefresh('partial')
       pendingCatalog=false
       requestProfile(undefined,'原生凭据或模型同步失败，请检查宿主日志及授权状态')
-    }).finally(()=>{if(check===routeCheck)catalogInFlight=false})
+    }).finally(()=>{if(check===routeCheck){catalogInFlight=false;wakeRoute?.(external)}})
   }
 
   // A registered route still needs a fresh catalog when account or gateway
@@ -784,24 +817,29 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     let previous = routeKey()
     let routeNonce = current().refreshNonce
     let refreshedAt = Date.now()
-    const timer = setInterval(() => {
+    const watch = (external=false):void => {
+      if(stopped||clientDriven&&!external)return
       announceModelChanges()
       const next = routeKey()
       const now = Date.now()
       const config = current()
       const identityChanged = next !== previous
-      const requested = routeNonce !== config.refreshNonce && !/^(quota|version):/u.test(config.refreshNonce)
-      const forceCoverage = requested && config.refreshNonce.startsWith('coverage:')
+      const requested = pendingExternalRoute || routeNonce !== config.refreshNonce && !/^(quota|version):/u.test(config.refreshNonce)
+      const forceCoverage = routeNonce!==config.refreshNonce && config.refreshNonce.startsWith('coverage:')
+      const stalled = catalogInFlight && now-catalogStartedAt>=CATALOG_STALL_MS
+      // Keep a newer manual request pending until this flight finishes. A
+      // stalled flight can be superseded; the generation fence rejects late results.
+      if (!identityChanged && !forceCoverage && catalogInFlight && !stalled) return
       routeNonce = config.refreshNonce
-      // Normal refresh reuses fresh per-model authorizations; duplicate normal
-      // clicks join active sync. Identity changes and explicit full checks supersede it.
-      if (!identityChanged && !forceCoverage && catalogInFlight) return
-      if (!identityChanged && !requested && (!config.enabled || (browserAccount(config) ? now < nextBrowserRefreshAt : now - refreshedAt < 300_000))) return
+      if (!identityChanged && !requested && !stalled && (!config.enabled || (browserAccount(config) ? now < nextBrowserRefreshAt : now - refreshedAt < 300_000))) return
       previous = next
       refreshedAt = now
-      syncRoute(undefined,forceCoverage)
-    }, FAST_WATCH_MS)
+      syncRoute(undefined,forceCoverage,external)
+    }
+    wakeRoute=(external=false)=>queueMicrotask(()=>watch(external))
+    const timer = setInterval(()=>watch(), FAST_WATCH_MS)
     return () => {
+      wakeRoute=undefined
       clearInterval(timer)
       coverageAbort?.abort()
       routeCheck += 1
@@ -812,6 +850,27 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     }
   })
 
+  let recoveredFromHotLoad=false
+  let clientQuotaAt=0
+  const clientPulse=():void=>{
+    if(stopped)return
+    if(clientDriven&&!recoveredFromHotLoad){
+      recoveredFromHotLoad=true
+      // Republish data whose previous writes were rejected; no new account or
+      // model is inferred, and all mutations still go through DSH Settings.
+      diagnosticsRetry.dispose();catalogRetry.dispose();usageRetry.dispose();usageThrottle.dispose()
+      lastAttempt=0
+      syncRoute(undefined,false,true)
+      clientQuotaAt=Date.now()
+      void refreshIfConfigured({force:true})
+    }else{
+      wakeRoute?.(true)
+      if(clientDriven&&(Date.now()-clientQuotaAt>=SLOW_POLL_MS||current().refreshNonce!==lastQuotaNonce&&quotaRequested(current().refreshNonce))){
+        clientQuotaAt=Date.now()
+        tick(false,true)
+      }
+    }
+  }
   ctx.inject(['credentials'], (credentialsCtx) => {
     // Resolve through the injected context, not the outer one: a service is only
     // readable on a context that declared it, and `ctx.get` on the outer context
@@ -827,7 +886,7 @@ export function apply(ctx: Context, raw?: Partial<OpenDesignConfig> | LiveConfig
     const store = credentialsCtx.credentials
     browserStore = store
     if (typeof store?.readRecord === 'function' && typeof store?.modifyRecord === 'function' && typeof store?.deleteRecord === 'function') {
-      try { new BrowserLoginService(credentialsCtx, store, current) }
+      try { new BrowserLoginService(credentialsCtx, store, current, clientPulse) }
       catch { ctx.logger.warn('llm-opendesign-go: browser login service unavailable; manual API Key remains supported') }
       credentialsCtx.on('credentials/record-updated', (key) => {
         if (key !== BROWSER_GRANT_KEY) return

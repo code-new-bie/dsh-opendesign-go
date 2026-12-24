@@ -1,5 +1,5 @@
 /**
- * Published plan catalog, checked 2026-12-15.
+ * Published plan catalog, with Kimi K3.2 Flash checked 2026-12-24.
  * https://open-design.ai/zh/pricing/
  * https://open-design.ai/zh/model-credits/
  * This is a dated policy reference, not an account entitlement API.
@@ -8,7 +8,7 @@
  */
 import type { PlanTier } from './plans.ts'
 
-export const PLAN_CATALOG_DATE = '2026-12-15'
+export const PLAN_CATALOG_DATE = '2026-12-24'
 export const PLAN_CATALOG_URL = 'https://open-design.ai/zh/pricing/'
 /** Official normal Coding Plan debit rules; promotions are not baked in. */
 export const MODEL_CREDITS_URL = 'https://open-design.ai/zh/model-credits/'
@@ -21,6 +21,7 @@ const CODING_MULTIPLIERS: Readonly<Record<string, number>> = Object.freeze({
   'deepseek-v4-pro': 1,
   'glm-5.3-flash': 1,
   'kimi-k2.7-code': 1,
+  'kimi-k3.2-flash': 0.75,
   'minimax-m3.1-flash': 1,
   'minimax-m4': 1,
   'hy4-preview': 1,

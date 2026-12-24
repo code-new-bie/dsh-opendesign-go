@@ -6,7 +6,8 @@ const idle = {jobId:null,state:'idle',configured:false}
 function fixture(mountError=false) {
   const startLogin=vi.fn(async()=>({ok:true,value:{...idle,jobId:'job-a',state:'launching'}}))
   const loginStatus=vi.fn(async()=>({ok:true,value:idle}))
-  const remote={openDesignGoLogin:{startLogin,loginStatus}}
+  const syncRuntime=vi.fn(async()=>({ok:true,value:true}))
+  const remote={openDesignGoLogin:{startLogin,loginStatus,syncRuntime}}
   let activate: (()=>void) | undefined
   const cleanup:(()=>void)[]=[]
   const scope={remote,effect:(fn:()=>()=>void)=>{cleanup.push(fn())}}
@@ -21,7 +22,7 @@ function fixture(mountError=false) {
     },
   } as unknown as Context
   const call=createBrowserLoginCaller(ctx)
-  return {call,startLogin,loginStatus,mount,activate:()=>activate?.(),dispose:()=>cleanup.reverse().forEach(fn=>fn())}
+  return {call,startLogin,loginStatus,syncRuntime,mount,activate:()=>activate?.(),dispose:()=>cleanup.reverse().forEach(fn=>fn())}
 }
 afterEach(()=>vi.useRealTimers())
 describe('browser login Remote caller',()=>{
@@ -35,6 +36,8 @@ describe('browser login Remote caller',()=>{
       expect(f.startLogin).toHaveBeenCalledWith()
       await expect(f.call('loginStatus')).resolves.toEqual(idle)
       expect(f.loginStatus).toHaveBeenCalledWith()
+      await expect(f.call.syncRuntime()).resolves.toBe(true)
+      expect(f.syncRuntime).toHaveBeenCalledWith()
     } finally {f.dispose()}
   })
   it('bounds missing namespace and allows retry when it later appears',async()=>{

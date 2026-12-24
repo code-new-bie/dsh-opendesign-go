@@ -308,7 +308,7 @@ const EXTRA_EFFORTS: Readonly<Record<string,readonly ReasoningEffortName[]>> = {
   'minimax-m4':['low','medium','high','xhigh','max'],
   'muse-ember-1.1':['minimal','low','medium','high','xhigh','max'],
   'muse-ember-1.0':['minimal','low','medium','high','xhigh','max'],
-  'kimi-k2.7-code-highspeed':[], 'kimi-k3':['low','high','max'], 'kimi-k3.1-pro':['low','high','max'], 'kimi-k3.1-pro-highspeed':['low','high','max'],
+  'kimi-k3.2-flash':['high'], 'kimi-k2.7-code-highspeed':[], 'kimi-k3':['low','high','max'], 'kimi-k3.1-pro':['low','high','max'], 'kimi-k3.1-pro-highspeed':['low','high','max'],
   'mimo-v2.6-pro-ultraspeed':['none','high'],
 }
 export function officialEffortsOf(model:string): readonly ReasoningEffortName[] | undefined {
@@ -317,7 +317,7 @@ export function officialEffortsOf(model:string): readonly ReasoningEffortName[] 
 export function defaultEffortOf(model:string): ReasoningEffortName | undefined {
   if (model.startsWith('deepseek-') && officialEffortsOf(model)) return 'high'
   if (['glm-5.4','glm-5.3','glm-5.3-flash','glm-5.3-flashx','glm-5.3-flashx-legal','minimax-m3.1-flash','minimax-m4','muse-ember-1.1','muse-ember-1.0','kimi-k3','kimi-k3.1-pro','kimi-k3.1-pro-highspeed'].includes(model)) return 'max'
-  if (['hy4','hy4-flash','hy4-preview'].includes(model)) return 'high'
+  if (['hy4','hy4-flash','hy4-preview','kimi-k3.2-flash'].includes(model)) return 'high'
   if (['claude-haiku-5.5','gpt-6-luna'].includes(model)) return 'medium'
   return undefined
 }

@@ -57,6 +57,7 @@ export const GO_DESIGN_PLAN_MODELS: readonly CatalogModel[] = [
   { id: 'glm-5.3-flash', name: 'GLM-5.3 Flash' },
   { id: 'glm-5.3-flashx', name: 'GLM-5.3 Flash-X' },
   { id: 'kimi-k2.7-code', name: 'Kimi K2.7 Code' },
+  { id: 'kimi-k3.2-flash', name: 'Kimi K3.2 Flash' },
   { id: 'mimo-v2.6-flash', name: 'MiMo V2.6 Flash' },
   { id: 'mimo-v2.6-pro', name: 'MiMo V2.6 Pro' },
   { id: 'minimax-m3.1-flash', name: 'MiniMax M3.1 Flash' },

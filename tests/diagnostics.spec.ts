@@ -30,6 +30,16 @@ describe('parseRouteDiagnostics', () => {
     expect(value?.lastError).toBe('provider already registered')
   })
 
+  it('preserves the model ID readback and only safe refresh acknowledgments', () => {
+    const base={registered:true,enabled:true,credentialResolved:true,triedRef:'X',modelCount:1}
+    const report=parseRouteDiagnostics(JSON.stringify({...base,desiredModelIds:['kimi-k3.2-flash','deepseek-v4-pro'],actualModelIds:['deepseek-v4-pro'],observedRefreshNonce:'models:1798099200000'}))
+    expect(report?.desiredModelIds).toEqual(['kimi-k3.2-flash','deepseek-v4-pro'])
+    expect(report?.actualModelIds).toEqual(['deepseek-v4-pro'])
+    expect(report?.observedRefreshNonce).toBe('models:1798099200000')
+    expect(parseRouteDiagnostics(JSON.stringify({...base,desiredModelIds:['invalid model'],observedRefreshNonce:'arbitrary'}))?.desiredModelIds).toBeUndefined()
+    expect(parseRouteDiagnostics(JSON.stringify({...base,observedRefreshNonce:'arbitrary'}))?.observedRefreshNonce).toBeUndefined()
+  })
+
   it('treats absence and malformed values as unknown, not as "off"', () => {
     // Reporting a broken diagnostic as "route not registered" would send the
     // reader chasing the wrong cause.

@@ -24,9 +24,11 @@ const key = 'local-probe-key'
 const seen = []
 let directoryFailure=false
 let directoryRequests=0
+let directoryGate
 const server = createServer(async (req,res) => {
   if (req.method === 'GET' && req.url === '/v1/models') {
     directoryRequests++
+    if(directoryGate){const gate=directoryGate;directoryGate=undefined;await gate}
     if(directoryFailure){res.writeHead(503).end();return}
     const selected=req.headers.authorization==='Bearer '+key?[model,model1214]:req.headers.authorization==='Bearer '+secondKey?[secondModel]:undefined
     if(selected===undefined){res.writeHead(401).end();return}
@@ -111,6 +113,25 @@ try {
   assert.equal(route().baseURL,baseURL)
   const models = await ctx.llm.listModels(provider)
   assert.deepEqual(models.map(m=>m.id),[model,model1214])
+  // A membership edit must update the real native registry without restart.
+  const listed=async()=> (await ctx.llm.listModels(provider)).map(m=>m.id)
+  const diagnostic=()=>JSON.parse(descriptor('opendesign-go')?.value?.diagnosticsJson??'{}')
+  await mutate('opendesign-go',[{op:'set',path:['enabledModelsJson'],value:JSON.stringify([model])}])
+  await waitFor(async()=>JSON.stringify(await listed())===JSON.stringify([model]),'model disable did not apply')
+  await mutate('opendesign-go',[{op:'set',path:['enabledModelsJson'],value:''}])
+  await waitFor(async()=>JSON.stringify(await listed())===JSON.stringify([model,model1214]),'model enable did not apply')
+  await waitFor(()=>JSON.stringify(diagnostic().actualModelIds)===JSON.stringify([model,model1214]),'model ID readback not published')
+  // A later manual refresh during a held directory request must not be lost.
+  const beforeQueued=directoryRequests
+  let release
+  directoryGate=new Promise(resolve=>{release=resolve})
+  try{
+    await mutate('opendesign-go',[{op:'set',path:['refreshNonce'],value:'models:'+Date.now()}])
+    await waitFor(()=>directoryRequests===beforeQueued+1,'first manual refresh did not start')
+    await mutate('opendesign-go',[{op:'set',path:['refreshNonce'],value:'models:'+Date.now()}])
+    await new Promise(r=>setTimeout(r,1500))
+  }finally{release()}
+  await waitFor(()=>directoryRequests===beforeQueued+2,'queued manual refresh did not run')
   const metadata=await ctx.llm.resolveModelInfo(provider,model)
   assert.equal(metadata.id,model)
   const chunks=[]

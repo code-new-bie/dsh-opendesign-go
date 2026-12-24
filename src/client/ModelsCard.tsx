@@ -165,7 +165,7 @@ export function ModelsCard({ form, config, editable }: {
       <div className={styles.list}>
         {shownRows.map((model) => {
           const base = Object.hasOwn(MODEL_DEFAULTS, model.id) ? MODEL_DEFAULTS[model.id] : undefined
-          const context = model.metadata?.contextWindow ?? base?.contextWindow
+          const context = model.metadata?.contextWindow ?? base?.contextWindow ?? (model.id==='kimi-k3.2-flash'?1_050_000:undefined)
           const max = model.metadata?.maxTokens ?? base?.maxTokens
           const undocumented = context===undefined || max===undefined
           const permitted = config!==undefined && permitsModel(config,model.id)
@@ -191,7 +191,7 @@ export function ModelsCard({ form, config, editable }: {
                   <div className={styles.modelSide}>
                     <span className={styles.modelMeta}>
                       参考窗口 {context === undefined ? '未知' : tokens(context)}
-                      {' · '}输出 {max === undefined ? '未知' : tokens(max)}
+                      {' · '}输出 {max === undefined ? model.id==='kimi-k3.2-flash'?'厂商默认':'未知' : tokens(max)}
                       {undocumented && <span className={styles.generic}>参数未收录 · 由宿主决定</span>}
                     </span>
                   </div>

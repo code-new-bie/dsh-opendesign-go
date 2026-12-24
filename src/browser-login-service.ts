@@ -12,11 +12,13 @@ declare module '@deepseek-ai/cordis' {
 
 export class BrowserLoginService extends TypertRemoteService {
   private readonly manager: BrowserLoginManager
-  constructor(ctx: Context, store: CredentialProvider, config: () => OpenDesignConfig) {
+  constructor(ctx: Context, store: CredentialProvider, config: () => OpenDesignConfig, private readonly pulse:()=>void=()=>{}) {
     super(ctx, 'openDesignGoLogin')
     this.manager = new BrowserLoginManager(store, config)
     ctx.effect(() => () => this.manager.dispose())
   }
+  @Remote('syncRuntime')
+  syncRuntime(): boolean { this.pulse(); return true }
   @Remote('startLogin')
   async startLogin(): Promise<BrowserPublicStatus> { return browserStatusSchema.parse(await this.manager.start()) }
   @Remote('loginStatus')

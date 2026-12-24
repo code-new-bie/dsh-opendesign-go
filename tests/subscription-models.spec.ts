@@ -16,7 +16,7 @@ describe('subscription billing references', () => {
   })
   it('classifies the current official Go models and excludes flagship and media', () => {
     const go = publishedModelsOf('go')
-    expect(go).toHaveLength(16)
+    expect(go).toHaveLength(17)
     for (const id of ['minimax-m4', 'hy4-flash']) {
       expect(go).toContain(id)
       expect(subscriptionModelOf(id)).toEqual({ kind: 'coding', multiplier: 1 })
@@ -30,8 +30,8 @@ describe('subscription billing references', () => {
   })
 })
 
-it('matches all 16 explicitly published normal-rate model IDs',()=>{
- const expected:Record<string,number>={'deepseek-v4.1-flash-eco':0.27,'deepseek-v4.1-flash':0.5,'deepseek-v4.1-flash-1214':0.5,'minimax-m4':1,'minimax-m3.1-flash':1,'hy4-flash':1,'hy4-preview':1,'deepseek-v4-flash':1,'deepseek-v4-flash-vision-exp':1,'deepseek-v4-pro':1,'glm-5.3-flash':1,'kimi-k2.7-code':1,'claude-haiku-5.5':4,'gpt-6-luna':4,'mimo-v2.6-flash':4,'mimo-v2.6-pro':4}
+it('matches all locally recorded Coding Plan model references',()=>{
+ const expected:Record<string,number>={'deepseek-v4.1-flash-eco':0.27,'deepseek-v4.1-flash':0.5,'deepseek-v4.1-flash-1214':0.5,'minimax-m4':1,'minimax-m3.1-flash':1,'hy4-flash':1,'hy4-preview':1,'deepseek-v4-flash':1,'deepseek-v4-flash-vision-exp':1,'deepseek-v4-pro':1,'glm-5.3-flash':1,'kimi-k2.7-code':1,'kimi-k3.2-flash':0.75,'claude-haiku-5.5':4,'gpt-6-luna':4,'mimo-v2.6-flash':4,'mimo-v2.6-pro':4}
  expect(Object.fromEntries(publishedModelsOf('go').map(id=>[id,estimateCodingDebit(id,1)]))).toEqual(expected)
  for(const id of ['glm-5.4','hy4','muse-ember-1.1']) expect(estimateCodingDebit(id,1)).toBeUndefined()
 })

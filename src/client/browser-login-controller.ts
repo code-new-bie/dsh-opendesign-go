@@ -1,8 +1,9 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { BrowserLoginRemote } from '../browser-remote.ts'
 import BROWSER_REMOTE from '../browser-remote.ts'
 import { browserStatusSchema } from '../browser-login-contract.ts'
-import type { BrowserLoginCaller } from '../browser-login-contract.ts'
+import type { BrowserLoginCaller, BrowserLoginAction } from '../browser-login-contract.ts'
 
 export const BROWSER_RPC_SERVICE = 'remote.openDesignGoLogin'
 export const BROWSER_READY_TIMEOUT_MS = 4_000
@@ -21,7 +22,7 @@ function bounded<T>(operation: Promise<T>, ms: number, signal: AbortSignal, mess
 }
 
 /** The root remote only mounts descriptors. Invoke through the namespace scope. */
-export function createBrowserLoginCaller(ctx: ClientContext): BrowserLoginCaller {
+export function createBrowserLoginCaller(ctx: ClientContext): BrowserLoginCaller & {syncRuntime:()=>Promise<boolean>} {
   const controller = new AbortController()
   let service: { openDesignGoLogin: BrowserLoginRemote } | undefined
   let available: Promise<void> | undefined
@@ -53,7 +54,7 @@ export function createBrowserLoginCaller(ctx: ClientContext): BrowserLoginCaller
       return () => {}
     }
   })
-  return async action => {
+  const invoke=async (action:BrowserLoginAction|'syncRuntime')=>{
     if (controller.signal.aborted) throw new Error('浏览器授权服务已卸载')
     if (!service && !mountFailed) {
       available ??= new Promise<void>(resolve => { markAvailable = resolve })
@@ -62,10 +63,14 @@ export function createBrowserLoginCaller(ctx: ClientContext): BrowserLoginCaller
     if (!service) throw new Error('浏览器授权 RPC 未挂载，请检查 DSH 版本及宿主日志')
     // Every endpoint is a direct, zero-argument call through the mounted namespace.
     const remote = service
-    const result = await bounded(Promise.resolve().then(()=>remote.openDesignGoLogin[action]()),BROWSER_RPC_TIMEOUT_MS,controller.signal,'浏览器授权 RPC 响应超时（25秒），请重新检查授权状态')
+    const result = await bounded(Promise.resolve().then<RemoteResult<unknown>>(()=>remote.openDesignGoLogin[action]()),BROWSER_RPC_TIMEOUT_MS,controller.signal,'浏览器授权 RPC 响应超时（25秒），请重新检查授权状态')
     if (!('ok' in result) || !result.ok) throw new Error('宿主拒绝浏览器授权操作，请检查 DSH 日志')
-    const parsed = browserStatusSchema.safeParse(result.value)
+    return result.value
+  }
+  const call:BrowserLoginCaller=async action=>{
+    const parsed = browserStatusSchema.safeParse(await invoke(action))
     if (!parsed.success) throw new Error('浏览器授权状态响应不兼容，请更新 DSH 和插件')
     return parsed.data
   }
+  return Object.assign(call,{syncRuntime:async()=>await invoke('syncRuntime')===true})
 }

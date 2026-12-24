@@ -42,11 +42,12 @@ describe('operator-confirmed model policy', () => {
 describe('official subscription tier filter', () => {
   it('requires no workspace ID and never enables directory-only or unknown models', () => {
     const config = { ...base, workspaceId: '' }
-    const filtered = { ...config, verifiedModelsJson: JSON.stringify(makePlanConfirmation(config, 'go')), catalogJson: snapshot(config, ['deepseek-v4.1-flash','deepseek-v4.1-flash-1214','minimax-m4','claude-sonnet-5.5','nano-banana-3','unknown']) }
+    const filtered = { ...config, verifiedModelsJson: JSON.stringify(makePlanConfirmation(config, 'go')), catalogJson: snapshot(config, ['deepseek-v4.1-flash','deepseek-v4.1-flash-1214','minimax-m4','kimi-k3.2-flash','claude-sonnet-5.5','nano-banana-3','unknown']) }
     expect(confirmedModels(filtered)?.tier).toBe('go')
-    expect(confirmedModels(filtered)?.ids).toHaveLength(16)
+    expect(confirmedModels(filtered)?.ids).toHaveLength(17)
     expect(permitsModel(filtered, 'deepseek-v4.1-flash')).toBe(true)
     expect(permitsModel(filtered, 'minimax-m4')).toBe(true)
+    expect(permitsModel(filtered, 'kimi-k3.2-flash')).toBe(true)
     expect(permitsModel(filtered, 'deepseek-v4.1-flash-1214')).toBe(true)
     expect(permitsModel({ ...filtered, catalogJson: snapshot(config, ['deepseek-v4.1-flash']) }, 'deepseek-v4.1-flash-1214')).toBe(false)
     for (const id of ['claude-sonnet-5.5','nano-banana-3','unknown','gpt-6-luna']) expect(permitsModel(filtered, id)).toBe(false)

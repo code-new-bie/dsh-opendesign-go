@@ -39,7 +39,7 @@ export declare function installHostSettings(ctx: Context): void;
  * @param ctx - host context that may carry a settings service.
  * @returns a writer for a named field, or undefined when this host cannot write.
  */
-export declare function fieldWriterOf(ctx: Context): ((field: string, json: string) => Promise<boolean>) | undefined;
+export declare function fieldWriterOf(ctx: Context, onError?: (error: unknown) => void): ((field: string, json: string) => Promise<boolean>) | undefined;
 /**
  * Expose the host's current settings projection so the page can report why it
  * sees no form. Kept separate from {@link installHostSettings} so a host

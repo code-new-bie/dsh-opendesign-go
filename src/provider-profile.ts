@@ -136,8 +136,8 @@ export function nativeProfileOf(config: OpenDesignConfig, ref: string, binding?:
     const override = overrides[row.id]
     const contextWindow = override?.contextWindow ?? row.metadata?.contextWindow ?? known?.contextWindow
     const maxTokens = override?.maxTokens ?? row.metadata?.maxTokens ?? known?.maxTokens
-    const input = row.metadata?.inputModalities ?? known?.inputModalities
-    const efforts = (officialEffortsOf(row.id) ?? row.metadata?.reasoningEfforts)?.filter(level=>level!=='ultra')
+    const input = row.metadata?.inputModalities ?? known?.inputModalities ?? (row.id==='kimi-k3.2-flash'?['text'] as const:undefined)
+    const efforts = ((row.id==='kimi-k3.2-flash'?row.metadata?.reasoningEfforts:undefined) ?? officialEffortsOf(row.id) ?? row.metadata?.reasoningEfforts)?.filter(level=>level!=='ultra')
     const reasoningEfforts = efforts === undefined ? undefined : efforts.some(level => level !== 'none')
       ? Object.fromEntries(efforts.map(level => level === 'none' ? ['off',protocol==='anthropic'?null:'none'] : [level,level]))
       : false as const
